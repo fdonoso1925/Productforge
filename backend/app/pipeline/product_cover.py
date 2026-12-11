@@ -35,7 +35,7 @@ from app.video.style import fonts_from
 logger = logging.getLogger("productforge.cover")
 
 
-def book_spine(templates_dir: Path, product: dict) -> Spine | None:
+def book_spine(templates_dir: Path, product: dict, title: str | None = None) -> Spine | None:
     """Con la portada editorial, el libro del mockup muestra su lomo con el título (el más corto
     entre el nombre del paquete y el de la pieza principal, para que quepa)."""
     template = load_template(templates_dir, product["template_id"])
@@ -45,6 +45,8 @@ def book_spine(templates_dir: Path, product: dict) -> Spine | None:
     names = [
         n for n in ((outline.get("main") or {}).get("title"), outline.get("product_name")) if n
     ]
+    if title:  # el lomo de otra pieza (un order bump) lleva su propio título
+        names = [title]
     colors = editorial_colors(template.palette, editorial_variant(template))
     return Spine(
         title=min(names, key=len) if names else (product.get("title") or ""),
@@ -63,13 +65,19 @@ async def product_cover_png(
     storage: Any,
     images: Any = None,
     width: int = 900,
+    role: str = "main",
+    order: int = 0,
 ) -> bytes:
-    """PNG de la portada del producto principal con su diseño (arte, imagen propia, foto del
-    tema, tapa editorial). `images` = ImageRouter para la foto del tema (None = sin foto)."""
+    """PNG de la portada de una pieza (por defecto la principal) con su diseño (arte, imagen
+    propia, foto del tema, tapa editorial), igual que en el paquete. `images` = ImageRouter para
+    la foto del tema (None = sin foto)."""
     template = await asyncio.to_thread(load_template, templates_dir, product["template_id"])
     spec = stored_spec(product)
     outline = product.get("outline") or {}
-    main = outline.get("main") or {}
+    group = {"main": [outline.get("main") or {}], "order_bump": outline.get("order_bumps") or []}
+    group["bonus"] = outline.get("bonuses") or []
+    pieces = group.get(role) or [{}]
+    main = pieces[order] if 0 <= order < len(pieces) else {}
     title = main.get("title") or product.get("title") or outline.get("product_name") or "Producto"
     promise = main.get("promise") or ""
     fields: dict = {}
@@ -83,7 +91,7 @@ async def product_cover_png(
         except Exception:
             logger.warning("portada: no se pudo cargar la imagen propia; se usa el arte")
     if not fields:
-        _, art = art_for_piece(spec, product, template, "main", 0)
+        _, art = art_for_piece(spec, product, template, role, order)
         fields = {"cover_art": art}
     if main.get("cover_photo"):
         # La misma foto del tema que lleva la portada del paquete (si el outline la pidió).
@@ -100,7 +108,7 @@ async def product_cover_png(
         fields["cover_design"] = "editorial"
     ctx = RenderContext(
         market=product["market"],
-        role="main",
+        role=role,
         slug="mockup",
         product_name=outline.get("product_name") or title,
         promise=promise,

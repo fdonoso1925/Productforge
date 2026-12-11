@@ -23,11 +23,25 @@ type Props = {
   className?: string;
   /** Tamaño del título: «sm» para miniaturas, «lg» para el detalle. */
   size?: "sm" | "md" | "lg";
+  /** Imagen elegida para la tarjeta (URL firmada): reemplaza al dibujo. */
+  image?: string | null;
   children?: React.ReactNode;
 };
 
-export function Cover({ seed, title, label, className, size = "md", children }: Props) {
+export function Cover({ seed, title, label, className, size = "md", image, children }: Props) {
   const { bg, orb } = paletteFor(seed);
+  if (image) {
+    // La imagen es cuadrada y la tarjeta 3:4: la misma imagen, difuminada, rellena arriba y abajo.
+    return (
+      <div className={cn("relative aspect-[3/4] overflow-hidden rounded-[14px]", className)} style={{ background: bg }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage */}
+        <img src={image} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-70 blur-2xl" />
+        {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage */}
+        <img src={image} alt={title} className="absolute inset-0 size-full object-contain" />
+        {children}
+      </div>
+    );
+  }
   const orbSize = size === "sm" ? "size-10 -top-3 -right-3" : size === "lg" ? "size-44 -top-11 -right-11" : "size-24 -top-6 -right-6";
   const text = size === "sm" ? "text-sm" : size === "lg" ? "text-2xl md:text-4xl" : "text-[19px]";
   return (

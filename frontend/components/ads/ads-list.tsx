@@ -60,14 +60,14 @@ export function AdsList() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
-            href="/ads/dashboard"
+            href="/results?tab=profit"
             className="inline-flex items-center gap-2 rounded-full border border-input px-4 py-2 text-sm font-semibold hover:bg-secondary"
           >
             <BarChart3 className="size-4" aria-hidden />
             {t("list.dashboard")}
           </Link>
           <Link
-            href="/ads/insights"
+            href="/results?tab=learning"
             className="inline-flex items-center gap-2 rounded-full border border-input px-4 py-2 text-sm font-semibold hover:bg-secondary"
           >
             <Trophy className="size-4" aria-hidden />

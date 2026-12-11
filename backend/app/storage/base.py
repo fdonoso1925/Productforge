@@ -17,6 +17,10 @@ class StorageProvider(Protocol):
         """URL de descarga temporal."""
         ...
 
+    async def existing_signed_urls(self, paths: list[str], expires_in: int) -> dict[str, str]:
+        """URLs firmadas de los archivos que existan (los demás se omiten), en una sola vez."""
+        ...
+
     async def download(self, path: str) -> bytes:
         """Contenido de un archivo ya subido."""
         ...

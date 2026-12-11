@@ -19,13 +19,19 @@ import { ConfirmButton } from "./confirm-button";
 import { DriveStatus } from "./drive-status";
 import { DetailHero } from "@/components/library/detail-hero";
 import { DuplicatePanel, otherMarket } from "./duplicate-panel";
+import { BumpsHotmartPanel } from "./bumps-hotmart-panel";
+import { HotmartImagePanel } from "./hotmart-image-panel";
 import { MockupsPanel } from "./mockups-panel";
 import { RemodelPanel } from "./remodel-panel";
 import { VersionsCard } from "./versions-card";
+import { useTemplateNames } from "@/lib/template-names";
+import { TabBar } from "@/components/ui/tab-bar";
 
 const POLL_MS = 2500;
 
 type Data = { product: ProductRow; items: ItemRow[]; files: FileRow[]; job: JobRow | null };
+
+type ProductTab = "files" | "sell" | "versions";
 
 export function ProductView({
   productId,
@@ -42,14 +48,31 @@ export function ProductView({
   const tm = useTranslations("markets");
   const td = useTranslations("detail");
   const tf = useTranslations("formats");
+  const templateName = useTemplateNames();
   const th = useTranslations("history.status");
   const locale = useLocale();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<"remodel" | "duplicate" | null>(null);
+  // Pestañas del paquete: lo primero que se ve son los archivos; si se llega desde el asistente
+  // con la oferta de página o anuncios marcada, se abre «Vender».
+  const [tab, setTab] = useState<ProductTab>(offerPage || offerAds ? "sell" : "files");
   const [actionError, setActionError] = useState<string | null>(null);
   // Sube al encolar un job (regenerar una pieza) para reanudar el polling.
   const [nonce, setNonce] = useState(0);
+  // Imagen elegida para la tarjeta del producto (undefined = aún sin consultar; null = sin imagen).
+  const [cardImage, setCardImage] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .productCardImages([productId])
+      .then((r) => alive && setCardImage(r.urls[productId] ?? null))
+      .catch(() => alive && setCardImage(null));
+    return () => {
+      alive = false;
+    };
+  }, [productId]);
 
   // Lecturas directas a Supabase: RLS garantiza que solo vemos lo nuestro.
   const fetchAll = useCallback(async (): Promise<Data | null> => {
@@ -149,14 +172,14 @@ export function ProductView({
     <DetailHero
       backHref="/history"
       backLabel={td("backHistory")}
-      cover={{ seed: product.id, title: heroTitle, label: tf(`${product.main_format}.name`) }}
+      cover={{ seed: product.id, title: heroTitle, label: tf(`${product.main_format}.name`), image: cardImage }}
       chips={
         <>
           <Badge variant="secondary">{tm(product.market)}</Badge>
           <Badge variant={product.status === "error" ? "destructive" : product.status === "ready" ? "default" : "outline"}>
             {product.status === "ready" ? td("ready") : th(product.status)}
           </Badge>
-          <span className="text-xs text-muted-foreground">{product.template_id} · {product.niche}</span>
+          <span className="text-xs text-muted-foreground">{templateName(product.template_id)} · {product.niche}</span>
         </>
       }
       title={heroTitle}
@@ -174,11 +197,25 @@ export function ProductView({
         settled ? (
           <>
             {zip && <DownloadButton file={zip} label={t("downloadZip")} primary />}
-            <Button variant={panel === "remodel" ? "default" : "outline"} size="lg" onClick={() => setPanel(panel === "remodel" ? null : "remodel")}>
+            <Button
+              variant={panel === "remodel" ? "default" : "outline"}
+              size="lg"
+              onClick={() => {
+                setPanel(panel === "remodel" ? null : "remodel");
+                setTab("versions");
+              }}
+            >
               <Palette aria-hidden />
               {ta("remodel")}
             </Button>
-            <Button variant={panel === "duplicate" ? "default" : "outline"} size="lg" onClick={() => setPanel(panel === "duplicate" ? null : "duplicate")}>
+            <Button
+              variant={panel === "duplicate" ? "default" : "outline"}
+              size="lg"
+              onClick={() => {
+                setPanel(panel === "duplicate" ? null : "duplicate");
+                setTab("versions");
+              }}
+            >
               <Languages aria-hidden />
               {ta("duplicate", { market: tm(otherMarket(product.market)) })}
             </Button>
@@ -201,40 +238,70 @@ export function ProductView({
         <ResumePanel outline={product.outline} kind={resumeKind} pending={pending} onResume={() => void resume()} />
       )}
 
-      {settled && (
+      {settled ? (
         <>
-          <DriveStatus productId={product.id} refreshKey={`${product.status}|${product.updated_at ?? ""}`} />
-          {product.status === "ready" && <PageOffer productId={product.id} emphasis={offerPage} />}
-          {product.status === "ready" && <AdsOffer productId={product.id} emphasis={offerAds} />}
-          {product.outline && <MockupsPanel productId={product.id} />}
-
-          {panel === "remodel" && <RemodelPanel product={product} items={items} onClose={() => setPanel(null)} />}
-          {panel === "duplicate" && <DuplicatePanel product={product} onClose={() => setPanel(null)} />}
-
-          <div className="grid gap-3">
-            {items.map((item) => (
-              <ItemFiles
-                key={item.id}
-                item={item}
-                files={files.filter((f) => f.product_item_id === item.id)}
-                onRegenerate={() => regenerate(item)}
-              />
-            ))}
+          <TabBar
+            id="product"
+            label={td("tabsLabel")}
+            active={tab}
+            onChange={setTab}
+            items={[
+              { key: "files", label: td("tabs.files"), badge: String(items.length) },
+              { key: "sell", label: td("tabs.sell") },
+              { key: "versions", label: td("tabs.versions") },
+            ]}
+          />
+          <div role="tabpanel" id="product-panel" aria-labelledby={`product-tab-${tab}`} className="flex flex-col gap-6">
+            {tab === "files" && (
+              <>
+                <div className="grid gap-3">
+                  {items.map((item) => (
+                    <ItemFiles
+                      key={item.id}
+                      item={item}
+                      files={files.filter((f) => f.product_item_id === item.id)}
+                      onRegenerate={() => regenerate(item)}
+                    />
+                  ))}
+                </div>
+                {product.commercial && (
+                  <CommercialCard
+                    sheet={product.commercial}
+                    files={files.filter((f) => !f.product_item_id && f.file_type !== "zip")}
+                  />
+                )}
+              </>
+            )}
+            {tab === "sell" && (
+              <>
+                {product.status === "ready" && <PageOffer productId={product.id} emphasis={offerPage} />}
+                {product.status === "ready" && <AdsOffer productId={product.id} emphasis={offerAds} />}
+                {product.outline && <HotmartImagePanel productId={product.id} cardImage={cardImage ?? null} onCardImage={setCardImage} />}
+                {product.outline && <BumpsHotmartPanel productId={product.id} />}
+                {product.outline && <MockupsPanel productId={product.id} />}
+              </>
+            )}
+            {tab === "versions" && (
+              <>
+                {panel === "remodel" && <RemodelPanel product={product} items={items} onClose={() => setPanel(null)} />}
+                {panel === "duplicate" && <DuplicatePanel product={product} onClose={() => setPanel(null)} />}
+                <VersionsCard
+                  currentId={product.id}
+                  rootId={product.root_product_id ?? product.id}
+                  refreshKey={`${product.status}|${product.updated_at ?? ""}`}
+                />
+                <DriveStatus productId={product.id} refreshKey={`${product.status}|${product.updated_at ?? ""}`} />
+              </>
+            )}
           </div>
-          {product.commercial && (
-            <CommercialCard
-              sheet={product.commercial}
-              files={files.filter((f) => !f.product_item_id && f.file_type !== "zip")}
-            />
-          )}
         </>
+      ) : (
+        <VersionsCard
+          currentId={product.id}
+          rootId={product.root_product_id ?? product.id}
+          refreshKey={`${product.status}|${product.updated_at ?? ""}`}
+        />
       )}
-
-      <VersionsCard
-        currentId={product.id}
-        rootId={product.root_product_id ?? product.id}
-        refreshKey={`${product.status}|${product.updated_at ?? ""}`}
-      />
     </Shell>
   );
 }
@@ -252,6 +319,7 @@ function ResumePanel({
   onResume: () => void;
 }) {
   const t = useTranslations("product.resume");
+  const tf = useTranslations("formats");
   const pieces = [outline.main, ...outline.order_bumps, ...outline.bonuses];
   return (
     <Card>
@@ -264,7 +332,7 @@ function ResumePanel({
           {(kind === "partial" ? [] : pieces).map((p) => (
             <li key={`${p.role}-${p.title}`} className="flex flex-wrap gap-x-2">
               <span className="font-medium">{p.title}</span>
-              <span className="text-muted-foreground">· {p.format}</span>
+              <span className="text-muted-foreground">· {tf(`${p.format}.name`)}</span>
             </li>
           ))}
         </ul>

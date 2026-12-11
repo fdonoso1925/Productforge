@@ -318,6 +318,9 @@ class MemoryStorage:
     async def signed_url(self, path: str, expires_in: int) -> str:
         return f"https://storage.test/{path}?ttl={expires_in}"
 
+    async def existing_signed_urls(self, paths: list[str], expires_in: int) -> dict[str, str]:
+        return {p: await self.signed_url(p, expires_in) for p in paths if p in self.objects}
+
     async def download(self, path: str) -> bytes:
         return self.objects[path]
 

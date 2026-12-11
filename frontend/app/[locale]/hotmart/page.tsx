@@ -1,8 +1,7 @@
-import { setRequestLocale } from "next-intl/server";
-import { HotmartDashboard } from "@/components/hotmart/hotmart-dashboard";
+import { redirect } from "@/i18n/navigation";
 
-export default async function HotmartPage({ params }: PageProps<"/[locale]/hotmart">) {
+// Esta pantalla vive ahora en «Resultados» (una pestaña): se conserva el enlace viejo.
+export default async function Page({ params }: PageProps<"/[locale]/hotmart">) {
   const { locale } = await params;
-  setRequestLocale(locale);
-  return <HotmartDashboard />;
+  redirect({ href: "/results?tab=sales", locale });
 }

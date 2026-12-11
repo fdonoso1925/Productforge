@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, CircleAlert, Megaphone, ShoppingBag } from "lucide-react";
+import { CheckCircle2, CircleAlert, Megaphone, Pencil, ShoppingBag } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ConfirmButton } from "@/components/product/confirm-button";
@@ -36,6 +36,9 @@ export function IntegrationCard({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [test, setTest] = useState<{ ok: boolean; detail: string } | null>(null);
+  // Conectado: se muestra un resumen con «Editar»; sin conexión, el formulario directamente.
+  const [editing, setEditing] = useState(false);
+  const showForm = editing || !status.connected;
   const Icon = ICONS[provider];
 
   const run = async (action: () => Promise<void>) => {
@@ -57,7 +60,8 @@ export function IntegrationCard({
       onChange(await api.saveIntegration(provider, values));
       setValues({});
       setTest(null);
-      setNotice(tc("saved"));
+      setEditing(false);
+      setNotice(tc("savedNotice"));
     });
   const runTest = () =>
     run(async () => {
@@ -85,15 +89,48 @@ export function IntegrationCard({
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          {(t.raw("steps") as string[]).map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
+        {showForm && (
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+            {(t.raw("steps") as string[]).map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        )}
 
         {!status.can_save && <ErrorBox message={tc("noKey")} />}
         {error && <ErrorBox message={error} />}
 
+        {!showForm && (
+          <div className="flex flex-col gap-4">
+            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+              {status.fields.map((f) => (
+                <div key={f.key} className="flex min-w-0 flex-col">
+                  <dt className="text-xs text-muted-foreground">{t(`fields.${f.key}`)}</dt>
+                  <dd className="truncate font-medium">
+                    {f.set ? (f.hint ?? tc("saved")) : <span className="text-muted-foreground">{tc("empty")}</span>}
+                    {f.set && f.source === "env" && <span className="ml-2 text-xs font-normal text-muted-foreground">{tc("fromEnv")}</span>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" onClick={() => setEditing(true)} disabled={busy || !status.can_save}>
+                <Pencil aria-hidden />
+                {tc("edit")}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => void runTest()} disabled={busy}>
+                {tc("test")}
+              </Button>
+              {status.has_saved && (
+                <ConfirmButton label={tc("disconnect")} confirmLabel={tc("disconnectConfirm")} onConfirm={() => void disconnect()} disabled={busy} />
+              )}
+            </div>
+          </div>
+        )}
+
+        {showForm && status.connected && <p className="text-sm text-muted-foreground">{tc("editHint")}</p>}
+
+        {showForm && (
         <form
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
@@ -134,11 +171,26 @@ export function IntegrationCard({
             <Button type="button" variant="outline" onClick={() => void runTest()} disabled={busy || !status.connected}>
               {tc("test")}
             </Button>
-            {status.has_saved && (
+            {status.connected && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setEditing(false);
+                  setValues({});
+                  setError(null);
+                }}
+                disabled={busy}
+              >
+                {tc("cancel")}
+              </Button>
+            )}
+            {!status.connected && status.has_saved && (
               <ConfirmButton label={tc("disconnect")} confirmLabel={tc("disconnectConfirm")} onConfirm={() => void disconnect()} disabled={busy} />
             )}
           </div>
         </form>
+        )}
 
         {notice && (
           <p role="status" className="text-sm text-lavender">

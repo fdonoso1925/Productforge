@@ -7,7 +7,7 @@ type Stat = { value: string; label: string };
 type Props = {
   backHref: string;
   backLabel: string;
-  cover: { seed: string; title: string; label?: string };
+  cover: { seed: string; title: string; label?: string; image?: string | null };
   /** Etiquetas sobre el título (mercado, estado…). */
   chips?: React.ReactNode;
   title: string;
@@ -40,6 +40,7 @@ export function DetailHero({ backHref, backLabel, cover, chips, title, descripti
             seed={cover.seed}
             title={cover.title}
             label={cover.label}
+            image={cover.image}
             size="lg"
             className="shadow-[0_24px_50px_rgb(3_5_20/0.6)]"
           />

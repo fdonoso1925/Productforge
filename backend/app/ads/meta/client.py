@@ -141,6 +141,16 @@ class MetaClient:
                 await client.aclose()
         raise MetaError("Meta no respondió")  # pragma: no cover
 
+    async def object_status(self, object_id: str) -> str | None:
+        """`effective_status` de una campaña (o conjunto/anuncio); None si ya no existe en Meta."""
+        try:
+            result = await self._request("GET", object_id, params={"fields": "id,effective_status"})
+        except MetaError as exc:
+            if exc.code in (100, 803):  # objeto inexistente o sin acceso
+                return None
+            raise
+        return str(result.get("effective_status") or "") or None
+
     async def _paginate(self, path: str, params: dict[str, Any]) -> list[dict]:
         out: list[dict] = []
         page = await self._request("GET", path, params=params)
@@ -268,6 +278,69 @@ class MetaClient:
             spec["instagram_user_id"] = self.instagram_user_id
         result = await self._request(
             "POST", f"{self.account}/adcreatives", params={"name": name, "object_story_spec": spec}
+        )
+        return str(result["id"])
+
+    async def create_placement_creative(
+        self,
+        *,
+        name: str,
+        feed_hash: str,
+        vertical_hash: str,
+        link: str,
+        message: str,
+        headline: str,
+        description: str,
+        cta: str,
+    ) -> str:
+        """Un solo creativo con dos formatos (personalización de recursos por ubicación): la imagen
+        vertical 9:16 en stories y reels, y la del feed (4:5 o 1:1) en todas las demás ubicaciones.
+        Así un mensaje es UN anuncio que se ve bien en todas partes."""
+        feed, vertical = "pf_feed", "pf_vertical"
+        spec: dict[str, Any] = {
+            "images": [
+                {"hash": feed_hash, "adlabels": [{"name": feed}]},
+                {"hash": vertical_hash, "adlabels": [{"name": vertical}]},
+            ],
+            "bodies": [{"text": message}],
+            "titles": [{"text": headline}],
+            "descriptions": [{"text": description}],
+            "link_urls": [{"website_url": link}],
+            "call_to_action_types": [cta],
+            "ad_formats": ["SINGLE_IMAGE"],
+            "optimization_type": "PLACEMENT",
+            "asset_customization_rules": [
+                {
+                    "customization_spec": {
+                        "publisher_platforms": ["facebook", "instagram", "messenger"],
+                        "facebook_positions": ["story", "facebook_reels"],
+                        "instagram_positions": ["story", "reels"],
+                        "messenger_positions": ["story"],
+                    },
+                    "image_label": {"name": vertical},
+                    "priority": 1,
+                },
+                {
+                    "customization_spec": {
+                        "publisher_platforms": [
+                            "facebook",
+                            "instagram",
+                            "audience_network",
+                            "messenger",
+                        ],
+                    },
+                    "image_label": {"name": feed},
+                    "priority": 2,
+                },
+            ],
+        }
+        story: dict[str, Any] = {"page_id": self.page_id}
+        if self.instagram_user_id:
+            story["instagram_user_id"] = self.instagram_user_id
+        result = await self._request(
+            "POST",
+            f"{self.account}/adcreatives",
+            params={"name": name, "object_story_spec": story, "asset_feed_spec": spec},
         )
         return str(result["id"])
 

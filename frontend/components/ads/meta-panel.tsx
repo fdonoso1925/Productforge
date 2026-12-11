@@ -3,7 +3,7 @@
 import { RefreshCw, Rocket } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmButton } from "@/components/product/confirm-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { ErrorBox } from "@/components/wizard/step-nav";
 import { BUDGET_MODES, type BudgetMode, type MetaBatch, type MetaStatus } from "@/lib/ads";
 import { ApiError, api } from "@/lib/api";
+import { MetaUploadPlan } from "./meta-plan";
 
 const POLL_MS = 3000;
 const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
@@ -28,16 +29,24 @@ export function MetaPanel({
   batchId,
   market,
   refreshKey,
+  urls,
 }: {
   batchId: string;
   market: string;
   refreshKey: string;
+  /** Miniaturas firmadas de los creativos (para la lista de lo que se sube). */
+  urls: Record<string, string>;
 }) {
   const t = useTranslations("ads.meta");
   const [account, setAccount] = useState<MetaStatus | null>(null);
   const [state, setState] = useState<MetaBatch | null>(null);
   const [nonce, setNonce] = useState(0);
+  const prefilled = useRef(false);
+  // Con la campaña ya completa: el usuario puede pedir otra (p. ej. si la archivó en Ads Manager).
+  const [again, setAgain] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // La campaña del lote sigue en Meta con otros ajustes: qué cambió (para ofrecer una nueva).
+  const [conflict, setConflict] = useState<string[] | null>(null);
   const [form, setForm] = useState<{
     link: string;
     objective: string;
@@ -70,6 +79,17 @@ export function MetaPanel({
         const next = await api.adsMeta(batchId);
         if (!alive) return;
         setState(next);
+        // Una vez: precarga los ajustes de la campaña ya creada (completar sin volver a escribirlos).
+        if (!prefilled.current && next.campaign_id) {
+          prefilled.current = true;
+          setForm((f) => ({
+            link: next.link_url ?? f.link,
+            objective: next.objective ?? f.objective,
+            budget: next.daily_budget != null ? String(next.daily_budget) : f.budget,
+            countries: next.countries.length ? next.countries.join(", ") : f.countries,
+            mode: next.budget_mode ?? f.mode,
+          }));
+        }
         if (next.status === "publishing") timer = setTimeout(tick, POLL_MS);
       } catch {
         if (alive) setState(null);
@@ -95,6 +115,28 @@ export function MetaPanel({
     );
   }
 
+  const publish = async (newCampaign: boolean) => {
+    setConflict(null);
+    setError(null);
+    try {
+      await api.adsMetaPublish(batchId, {
+        link_url: form.link.trim(),
+        objective: form.objective as "traffic" | "sales",
+        daily_budget: Number(form.budget),
+        budget_mode: form.mode,
+        countries: form.countries
+          .split(/[,\s]+/)
+          .map((c) => c.trim().toUpperCase())
+          .filter(Boolean),
+        ...(newCampaign ? { new_campaign: true } : {}),
+      });
+      setNonce((n) => n + 1);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "campaign_settings_changed") setConflict(e.errors);
+      else setError(e instanceof ApiError ? e.message : String(e));
+    }
+  };
+
   const run = async (action: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -110,11 +152,19 @@ export function MetaPanel({
     .map((c) => c.trim().toUpperCase())
     .filter(Boolean);
   const budget = Number(form.budget);
-  const valid = /^https:\/\/[^\s/]+\.[^\s/]+/.test(form.link.trim()) && budget > 0 && countries.length > 0;
+  const linkOk = /^https:\/\/[^\s/]+\.[^\s/]+/.test(form.link.trim());
+  const valid = linkOk && budget > 0 && countries.length > 0;
+  const missing = [!linkOk && t("link"), !(budget > 0) && t("budget", { currency: "" }).trim(), !countries.length && t("countries")].filter(
+    (m): m is string => Boolean(m),
+  );
   const publishing = state?.status === "publishing";
   const published = state && state.status !== "none";
 
+  const planMode: BudgetMode = state?.budget_mode && state.status !== "none" && !again ? state.budget_mode : form.mode;
+
   return (
+    <>
+    <MetaUploadPlan batchId={batchId} urls={urls} refreshKey={`${refreshKey}|${state?.status ?? ""}|${nonce}`} mode={planMode} />
     <section className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-4" aria-label={t("title")}>
       <div>
         <h3 className="flex items-center gap-2 font-semibold">
@@ -142,7 +192,9 @@ export function MetaPanel({
           </p>
           {state.budget_mode && (
             <p className="text-xs text-muted-foreground">
-              {t("budgetMode.summary", { mode: t(`budgetMode.${state.budget_mode}.name`), adsets: state.adsets })}
+              {state.structure === "3x1x5"
+                ? t("budgetMode.summarySplit", { campaigns: state.campaigns, total: state.total })
+                : t("budgetMode.summary", { mode: t(`budgetMode.${state.budget_mode}.name`), adsets: state.adsets })}
             </p>
           )}
           {state.error && state.status !== "done" && <p className="text-destructive">{state.error}</p>}
@@ -158,6 +210,12 @@ export function MetaPanel({
               <RefreshCw aria-hidden />
               {t("sync")}
             </Button>
+            {state.status === "done" && !again && (
+              <Button variant="ghost" size="sm" onClick={() => setAgain(true)}>
+                <Rocket aria-hidden />
+                {t("newCampaign")}
+              </Button>
+            )}
             {state.synced_at && (
               <span className="text-xs text-muted-foreground">
                 {t("syncedAt", { date: new Date(state.synced_at).toLocaleString() })}
@@ -167,7 +225,7 @@ export function MetaPanel({
         </div>
       )}
 
-      {(!published || state?.status === "partial" || state?.status === "error") && (
+      {(!published || again || state?.status === "partial" || state?.status === "error") && (
         <div className="flex flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1 sm:col-span-2">
@@ -204,6 +262,7 @@ export function MetaPanel({
                 value={form.budget}
                 onChange={(e) => setForm({ ...form, budget: e.target.value })}
               />
+              <p className="text-xs text-muted-foreground">{t(`budgetHint.${form.mode}`)}</p>
             </div>
             <div className="flex flex-col gap-2 sm:col-span-2">
               <span className="text-sm font-medium">{t("budgetMode.label")}</span>
@@ -246,28 +305,37 @@ export function MetaPanel({
             </div>
           </div>
           {error && <ErrorBox message={error} />}
-          <div>
-            <ConfirmButton
-              label={state?.status === "partial" || state?.status === "error" ? t("retry") : t("publish")}
-              confirmLabel={t("confirm")}
-              onConfirm={() =>
-                void run(() =>
-                  api.adsMetaPublish(batchId, {
-                    link_url: form.link.trim(),
-                    objective: form.objective as "traffic" | "sales",
-                    daily_budget: budget,
-                    budget_mode: form.mode,
-                    countries,
-                  }),
-                )
-              }
-              disabled={!valid || publishing}
-              icon={<Rocket aria-hidden />}
-            />
+          {conflict && (
+            <div role="alert" className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              <p>{t("conflict.text", { changed: conflict.join(", ") })}</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <ConfirmButton
+                  size="sm"
+                  label={t("conflict.newCampaign")}
+                  confirmLabel={t("confirm")}
+                  onConfirm={() => void publish(true)}
+                  icon={<Rocket aria-hidden />}
+                />
+                <span className="text-xs text-muted-foreground">{t("conflict.hint")}</span>
+              </div>
+            </div>
+          )}
+          <div className="flex flex-col gap-1">
+            <div>
+              <ConfirmButton
+                label={again ? t("newCampaign") : state?.status === "partial" || state?.status === "error" ? t("retry") : t("publish")}
+                confirmLabel={t("confirm")}
+                onConfirm={() => void publish(again)}
+                disabled={!valid || publishing}
+                icon={<Rocket aria-hidden />}
+              />
+            </div>
+            {!valid && <p className="text-xs text-amber-600">{t("missing", { fields: missing.join(", ") })}</p>}
           </div>
         </div>
       )}
       {published && error && <ErrorBox message={error} />}
     </section>
+    </>
   );
 }

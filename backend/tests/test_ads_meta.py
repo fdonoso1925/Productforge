@@ -24,6 +24,9 @@ BODY = {
     "objective": "traffic",
     "daily_budget": 5,
     "countries": ["mx", "co"],
+    # La mayoría de las pruebas usan la estructura de una campaña (un anuncio por archivo); la
+    # CBO 3-1-5 tiene sus propias pruebas al final.
+    "budget_mode": "abo",
 }
 
 
@@ -253,6 +256,11 @@ class FakeMeta:
         self.n = 0
         self.insight_rows: list[dict] = []
         self.ad_status = "PAUSED"
+        self.gone: dict[str, str | None] = {}  # campañas borradas (None) o archivadas en Meta
+        self.refuse_placements = False
+
+    async def object_status(self, object_id: str) -> str | None:
+        return self.gone.get(object_id, "PAUSED")
 
     def configured(self) -> bool:
         return self._configured
@@ -280,6 +288,11 @@ class FakeMeta:
 
     async def create_creative(self, **info) -> str:
         return self._id("creative", **info)
+
+    async def create_placement_creative(self, **info) -> str:
+        if self.refuse_placements:
+            raise MetaError("asset_feed_spec no admitido", code=100)
+        return self._id("placement_creative", **info)
 
     async def create_ad(self, **info) -> str:
         if self.fail_ads:
@@ -347,12 +360,12 @@ def test_publishing_creates_campaign_adset_and_one_paused_ad_per_creative() -> N
     assert state["uploaded"] == state["total"] == len(creatives) == 4
     assert state["failed"] == 0 and state["active_ads"] == 0
     angles = {c["angle"] for c in creatives}
-    # CBO por defecto: un conjunto por ángulo, el presupuesto en la campaña y no en los conjuntos.
+    # ABO: una campaña sin presupuesto y un conjunto por ángulo con el presupuesto repartido.
     assert len(meta.kinds("campaign")) == 1 and len(meta.kinds("adset")) == len(angles)
-    assert meta.kinds("campaign")[0]["daily_budget"] == BODY["daily_budget"]
-    assert all(a["daily_budget"] is None for a in meta.kinds("adset"))
+    assert meta.kinds("campaign")[0]["daily_budget"] is None
+    assert sum(a["daily_budget"] for a in meta.kinds("adset")) == BODY["daily_budget"]
     assert meta.kinds("adset")[0]["countries"] == ["CO", "MX"]
-    assert state["budget_mode"] == "cbo" and state["adsets"] == len(angles)
+    assert state["budget_mode"] == "abo" and state["adsets"] == len(angles)
     assert len(meta.kinds("ad")) == 4
     for c in creatives:
         assert c["meta"]["ad_id"].startswith("ad-")
@@ -548,7 +561,8 @@ def test_one_meta_operation_at_a_time_and_no_silent_changes_to_an_existing_campa
     assert publish(w, batch_id).status_code == 409  # ya hay una en curso
     assert w.client.post(f"/ads/batches/{batch_id}/meta/sync").status_code == 409
     w.run_worker()
-    assert publish(w, batch_id, daily_budget=50).status_code == 409  # otra configuración
+    conflict = publish(w, batch_id, daily_budget=50)  # otra configuración
+    assert conflict.status_code == 409 and "presupuesto diario" in conflict.text
     assert publish(w, batch_id, countries=["co", "mx"]).status_code == 202  # la misma: completa
 
 
@@ -660,7 +674,7 @@ def test_abo_splits_the_budget_evenly_between_one_adset_per_angle() -> None:
     for c in w.creatives.rows.values():
         assert adset_of_ad[c["filename"].removesuffix(".png")] == state["adset_ids"][c["angle"]]
     # Cambiar de ABO a CBO en una campaña ya creada no se hace a escondidas.
-    assert publish(w, batch_id, daily_budget=10).status_code == 409
+    assert publish(w, batch_id, daily_budget=10, budget_mode="cbo").status_code == 409
 
 
 def test_an_old_single_adset_campaign_is_completed_as_before() -> None:
@@ -675,3 +689,196 @@ def test_an_old_single_adset_campaign_is_completed_as_before() -> None:
     w.run_worker()
     assert not meta.kinds("campaign") and not meta.kinds("adset")
     assert {a["adset_id"] for a in meta.kinds("ad")} == {"adset-old"}
+
+
+def test_an_archived_or_deleted_campaign_is_replaced_by_a_new_one() -> None:
+    w, batch_id, meta = meta_world()
+    publish(w, batch_id)
+    w.run_worker()
+    old = w.batches.rows[batch_id]["meta"]["campaign_id"]
+    meta.gone[old] = "ARCHIVED"  # el usuario la borró en Ads Manager
+    # Ni siquiera con otros ajustes da conflicto: la campaña vieja ya no existe.
+    assert publish(w, batch_id, daily_budget=9).status_code == 202
+    w.run_worker()
+    state = w.batches.rows[batch_id]["meta"]
+    assert state["campaign_id"] != old and state["status"] == "done"
+    assert len(meta.kinds("campaign")) == 2
+    # Las imágenes ya subidas a la cuenta se reutilizan; los anuncios se crean de nuevo.
+    assert len(meta.kinds("hash")) == 4 and len(meta.kinds("ad")) == 8
+
+
+def test_a_new_campaign_can_be_asked_for_and_old_ones_without_budget_mode_do_not_conflict() -> None:
+    w, batch_id, meta = meta_world()
+    old = {k: v for k, v in BODY.items() if k != "budget_mode"}  # anterior a la opción CBO/ABO
+    w.batches.rows[batch_id]["meta"] = {
+        **old, "countries": ["CO", "MX"], "campaign_id": "campaign-old", "adset_id": "adset-old",
+    }  # fmt: skip
+    # Sin modo guardado (campaña anterior a CBO/ABO): pedir CBO no es «otro ajuste».
+    assert publish(w, batch_id, budget_mode="cbo").status_code == 202
+    w.run_worker()
+    assert {a["adset_id"] for a in meta.kinds("ad")} == {"adset-old"}
+    # Y siempre se puede empezar una campaña nueva a pedido.
+    assert (
+        publish(w, batch_id, new_campaign=True, daily_budget=20, budget_mode="cbo").status_code
+        == 202
+    )
+    w.run_worker()
+    state = w.batches.rows[batch_id]["meta"]
+    assert state["campaign_id"] != "campaign-old" and state["budget_mode"] == "cbo"
+
+
+def test_the_plan_lists_what_will_be_uploaded_and_why_the_rest_is_not() -> None:
+    w, batch_id, _ = meta_world()
+    rows = list(w.creatives.rows.values())
+    by_group: dict[str, list[dict]] = {}
+    for c in rows:
+        by_group.setdefault(c["group_id"], []).append(c)
+    red_group, planned_group = list(by_group.values())
+    for c in red_group:
+        c["policy_status"] = "red"
+    for c in planned_group:
+        c["status"] = "planned"
+    plan = w.client.get(f"/ads/batches/{batch_id}/meta/plan?mode=abo").json()
+    reasons = {i["id"]: (i["action"], i["reason"]) for i in plan["items"]}
+    assert reasons[f"g:{red_group[0]['group_id']}"] == ("skipped", "red")
+    assert reasons[f"g:{planned_group[0]['group_id']}"] == ("skipped", "not_rendered")
+    assert plan["upload"] == 0 and plan["skipped"] == 2
+
+    planned_group[0]["status"] = "rendered"  # solo uno de sus formatos está listo
+    plan = w.client.get(f"/ads/batches/{batch_id}/meta/plan?mode=abo").json()
+    assert plan["structure"] == "angles" and plan["upload"] == 1
+    publish(w, batch_id)
+    w.run_worker()
+    after = w.client.get(f"/ads/batches/{batch_id}/meta/plan").json()
+    assert after["uploaded"] == 1 and after["upload"] == 0 and after["structure"] == "angles"
+
+
+# ───────────────────────────── CBO 3-1-5 ─────────────────────────────
+
+ANGLES = ("dolor", "mecanismo", "oferta", "objecion", "lista", "transformacion")
+
+
+def add_group(w: AdsWorld, batch_id: str, n: int, angle: str, ratios=("4x5", "9x16"), score=7):
+    """Un borrador de imagen más (con sus formatos) ya compuesto."""
+    import uuid
+
+    template = next(iter(w.creatives.rows.values()))
+    group = str(uuid.uuid4())
+    for ratio in ratios:
+        cid = str(uuid.uuid4())
+        name = f"p_{angle}_{n}_{ratio}_v1.png"
+        path = f"{USER}/ads/{batch_id}/{name}"
+        w.storage.objects[path] = TINY_PNG
+        w.creatives.rows[cid] = {
+            **template, "id": cid, "group_id": group, "ratio": ratio, "angle": angle,
+            "filename": name, "storage_path": path, "status": "rendered", "pre_score": score,
+            "policy_status": "green", "meta": None, "created_at": f"2026-12-01T00:00:{n:02d}Z",
+        }  # fmt: skip
+    return group
+
+
+def split_world(images: int, videos: int) -> tuple[AdsWorld, str, FakeMeta]:
+    w, batch_id, meta = meta_world()
+    for c in list(w.creatives.rows.values()):  # empezamos de un lote limpio
+        c["status"] = "discarded"
+    for n in range(images):
+        add_group(w, batch_id, n, ANGLES[n % len(ANGLES)])
+    for n in range(videos):
+        add_video(w, batch_id, angle=ANGLES[n % len(ANGLES)], filename=f"v_{n}_9x16.mp4")
+    return w, batch_id, meta
+
+
+def test_cbo_creates_three_campaigns_with_one_adset_and_five_different_ads_each() -> None:
+    w, batch_id, meta = split_world(images=14, videos=4)
+    plan = w.client.get(f"/ads/batches/{batch_id}/meta/plan").json()
+    assert plan["structure"] == "split" and plan["campaigns"] == 3 and plan["upload"] == 15
+    assert sum(1 for i in plan["items"] if i["reason"] == "reserve") == 3  # 18 piezas, 15 entran
+    assert publish(w, batch_id, budget_mode="cbo", daily_budget=15).status_code == 202
+    w.run_worker()
+
+    state = w.batches.rows[batch_id]["meta"]
+    assert state["status"] == "done" and state["structure"] == "3x1x5"
+    assert state["uploaded"] == state["total"] == 15
+    campaigns = meta.kinds("campaign")
+    assert len(campaigns) == 3 and len(meta.kinds("adset")) == 3
+    # El presupuesto es el total del día: cada campaña CBO lleva un tercio y los conjuntos nada.
+    assert [c["daily_budget"] for c in campaigns] == [5.0, 5.0, 5.0]
+    assert all(a["daily_budget"] is None for a in meta.kinds("adset"))
+    ads = meta.kinds("ad")
+    assert len(ads) == 15
+    per_adset: dict[str, list[str]] = {}
+    for a in ads:
+        per_adset.setdefault(a["adset_id"], []).append(a["name"])
+    assert sorted(len(v) for v in per_adset.values()) == [5, 5, 5]
+    # Ningún anuncio se repite entre campañas y cada campaña lleva al menos un video.
+    assert len({a["name"] for a in ads}) == 15
+    for names in per_adset.values():
+        assert any(n.startswith("v_") for n in names)
+    # Cada mensaje de imagen es UN anuncio con sus dos formatos (feed y stories/reels).
+    assert len(meta.kinds("placement_creative")) == 11 and len(meta.kinds("video_creative")) == 4
+    # Los ángulos se mezclan dentro de cada campaña.
+    angle_of = {c["filename"].removesuffix(".png"): c["angle"] for c in w.creatives.rows.values()}
+    angle_of |= {v["filename"].removesuffix(".mp4"): v["angle"] for v in w.videos.rows.values()}
+    for names in per_adset.values():
+        assert len({angle_of[n] for n in names}) >= 3
+
+
+def test_cbo_with_fewer_pieces_spreads_them_evenly_and_resumes_without_moving_ads() -> None:
+    meta = FakeMeta(fail_ads=1)
+    w, batch_id, meta = split_world(images=7, videos=2)
+    meta.fail_ads = 1
+    publish(w, batch_id, budget_mode="cbo", daily_budget=9)
+    w.run_worker()
+    state = w.batches.rows[batch_id]["meta"]
+    assert state["status"] == "partial" and state["total"] == 9 and state["failed"] == 1
+    assert [len(c["keys"]) for c in state["campaigns"]] == [3, 3, 3]
+    first_plan = [list(c["keys"]) for c in state["campaigns"]]
+
+    # Aparece una pieza nueva: reintentar completa lo que falta sin mover anuncios de campaña.
+    add_group(w, batch_id, 50, "oferta")
+    assert publish(w, batch_id, budget_mode="cbo", daily_budget=9).status_code == 202
+    w.run_worker()
+    state = w.batches.rows[batch_id]["meta"]
+    assert state["status"] == "done" and state["uploaded"] == 9
+    assert [c["keys"] for c in state["campaigns"]] == first_plan
+    assert len(meta.kinds("campaign")) == 3 and len(meta.kinds("ad")) == 9
+
+
+def test_if_meta_refuses_two_formats_the_ad_goes_out_with_the_feed_image() -> None:
+    w, batch_id, meta = split_world(images=3, videos=0)
+    meta.refuse_placements = True
+    publish(w, batch_id, budget_mode="cbo")
+    w.run_worker()
+    assert w.batches.rows[batch_id]["meta"]["status"] == "done"
+    creatives = meta.kinds("creative")
+    assert len(creatives) == 3 and all(c["name"].endswith("_4x5_v1") for c in creatives)
+
+
+def test_cbo_plan_explains_the_reserve_and_the_old_cbo_campaigns_keep_their_structure() -> None:
+    w, batch_id, meta = split_world(images=4, videos=0)
+    # Un lote ya subido con el CBO anterior (un conjunto por ángulo) se completa igual que antes.
+    w.batches.rows[batch_id]["meta"] = {
+        **BODY, "budget_mode": "cbo", "countries": ["CO", "MX"], "campaign_id": "campaign-old",
+        "adset_ids": {a: f"adset-{a}" for a in ANGLES},
+    }  # fmt: skip
+    plan = w.client.get(f"/ads/batches/{batch_id}/meta/plan").json()
+    assert plan["structure"] == "angles"
+    assert publish(w, batch_id, budget_mode="cbo").status_code == 202
+    w.run_worker()
+    assert not meta.kinds("campaign")
+    assert {a["adset_id"] for a in meta.kinds("ad")} <= {f"adset-{a}" for a in ANGLES}
+
+
+def test_an_archived_split_campaign_starts_a_new_structure() -> None:
+    w, batch_id, meta = split_world(images=6, videos=0)
+    publish(w, batch_id, budget_mode="cbo")
+    w.run_worker()
+    first = w.batches.rows[batch_id]["meta"]["campaigns"]
+    meta.gone[first[1]["campaign_id"]] = "ARCHIVED"  # archivó una de las tres
+    assert publish(w, batch_id, budget_mode="cbo").status_code == 202
+    w.run_worker()
+    state = w.batches.rows[batch_id]["meta"]
+    assert state["status"] == "done" and len(meta.kinds("campaign")) == 6
+    assert {c["campaign_id"] for c in state["campaigns"]}.isdisjoint(
+        {c["campaign_id"] for c in first}
+    )

@@ -82,7 +82,7 @@ export function DashboardView() {
           <p className="text-sm text-muted-foreground">{t("hint")}</p>
         </div>
         <div className="flex gap-4 text-sm text-muted-foreground">
-          <Link href="/hotmart" className="hover:underline">
+          <Link href="/results?tab=sales" className="hover:underline">
             {t("hotmart")}
           </Link>
           <Link href="/ads" className="hover:underline">

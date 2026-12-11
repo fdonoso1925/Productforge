@@ -9,6 +9,7 @@ import { Link } from "@/i18n/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { HistoryRow } from "@/lib/types";
 import { buildVersionTree, flattenTree } from "@/lib/versions";
+import { useTemplateNames } from "@/lib/template-names";
 
 const COLUMNS = "id, title, niche, market, main_format, template_id, status, parent_product_id, created_at";
 
@@ -23,6 +24,7 @@ export function VersionsCard({
   refreshKey: string;
 }) {
   const t = useTranslations("product.versions");
+  const templateName = useTemplateNames();
   const tm = useTranslations("markets");
   const th = useTranslations("history.status");
   const locale = useLocale();
@@ -73,7 +75,7 @@ export function VersionsCard({
                   </span>
                   <span className="min-w-0 truncate">{depth === 0 ? t("original") : (node.title ?? node.niche)}</span>
                   <Badge variant="secondary">{tm(node.market)}</Badge>
-                  <span className="text-xs text-muted-foreground">{node.template_id}</span>
+                  <span className="text-xs text-muted-foreground">{templateName(node.template_id)}</span>
                   <span className="text-xs text-muted-foreground">{date.format(new Date(node.created_at))}</span>
                   {node.status !== "ready" && <Badge variant={node.status === "error" ? "destructive" : "secondary"}>{th(node.status)}</Badge>}
                   {current && <span className="text-xs text-primary">{t("current")}</span>}

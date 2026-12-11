@@ -1,11 +1,12 @@
 import { ArrowRight, Megaphone, Plus } from "lucide-react";
 import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
-import { Cover } from "@/components/library/cover";
+import { CardImagesProvider, ProductCover } from "@/components/library/product-cover";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Link } from "@/i18n/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { PAID } from "@/lib/hotmart";
 import type { HistoryRow } from "@/lib/types";
 import { BackendStatus } from "./backend-status";
 
@@ -31,18 +32,21 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   const name = (words.length ? words : [email]).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
   // Lecturas directas con RLS: solo se cuentan y suman cosas del propio usuario.
-  const [products, batches, results, recent] = await Promise.all([
+  const [products, batches, sales, recent] = await Promise.all([
     supabase.from("products").select("id", { count: "exact", head: true }),
     supabase.from("ad_batches").select("id", { count: "exact", head: true }),
-    supabase.from("ad_results").select("purchases, revenue").limit(5000),
+    // Ventas reales de Hotmart (la facturación neta en USD que cobra el usuario), no el valor
+    // que reporta el píxel de Meta: ese mezcla monedas y no es lo cobrado.
+    supabase.from("hotmart_sales").select("status, net_usd").limit(10000),
     supabase
       .from("products")
       .select("id, title, niche, market, main_format, status")
       .order("created_at", { ascending: false })
       .limit(48),
   ]);
-  const purchases = (results.data ?? []).reduce((a, r) => a + Number(r.purchases ?? 0), 0);
-  const revenue = (results.data ?? []).reduce((a, r) => a + Number(r.revenue ?? 0), 0);
+  const paid = (sales.data ?? []).filter((r) => PAID.has(String(r.status)));
+  const purchases = paid.length;
+  const revenue = paid.reduce((a, r) => a + (typeof r.net_usd === "number" ? r.net_usd : 0), 0);
   const all = (recent.data ?? []) as RecentRow[];
   const number = (n: number) => format.number(n, { maximumFractionDigits: 0 });
 
@@ -81,13 +85,17 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   // «Continuar»: lo último que quedó a medias (sin generar, generando o con errores); si no, lo último.
   const pending = all.find((r) => r.status !== "ready") ?? all[0];
   const metrics = [
-    { label: t("revenue"), value: revenue ? format.number(revenue, { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : "—" },
+    {
+      label: t("revenue"),
+      value: revenue ? format.number(revenue, { style: "currency", currency: "USD", maximumFractionDigits: 0 }) : "—",
+    },
     { label: t("products"), value: number(products.count ?? 0) },
     { label: t("ads"), value: number(batches.count ?? 0) },
     { label: t("purchases"), value: purchases ? number(purchases) : "—" },
   ];
 
   return (
+    <CardImagesProvider ids={[...new Set([...(pending ? [pending.id] : []), ...rows.map((r) => r.id)])]}>
     <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-8 px-5 py-6 md:px-10 md:py-10">
       <section className="grid items-center gap-8 lg:grid-cols-[1fr_minmax(0,480px)]">
         <div className="min-w-0">
@@ -110,7 +118,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
 
         {pending && (
           <div className="glass flex gap-5 rounded-[20px] p-4 md:p-5">
-            <Cover seed={pending.id} title={pending.title ?? pending.niche} size="sm" className="w-24 shrink-0 md:w-28" />
+            <ProductCover seed={pending.id} title={pending.title ?? pending.niche} size="sm" className="w-24 shrink-0 md:w-28" />
             <div className="flex min-w-0 flex-1 flex-col justify-center gap-2.5">
               <p className="text-xs font-semibold tracking-[0.12em] text-lavender uppercase">{t("continueTitle")}</p>
               <p className="line-clamp-2 font-heading text-lg font-semibold md:text-xl">{pending.title ?? pending.niche}</p>
@@ -185,7 +193,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
                 className="glass group flex flex-col gap-3.5 rounded-[20px] p-2.5 transition-all duration-200 hover:-translate-y-1 hover:border-primary/45 hover:shadow-[0_18px_44px_rgb(3_5_20/0.5),0_0_32px_rgb(245_199_107/0.16)] md:p-3.5"
               >
                 <Link href={`/products/${row.id}`} aria-label={row.title ?? row.niche} className="block">
-                  <Cover seed={row.id} title={row.title ?? row.niche} className="transition-transform duration-500 group-hover:scale-[1.02]" />
+                  <ProductCover seed={row.id} title={row.title ?? row.niche} className="transition-transform duration-500 group-hover:scale-[1.02]" />
                 </Link>
                 <div className="flex flex-col gap-1.5 px-1">
                   <div className="flex items-center justify-between gap-2">
@@ -226,5 +234,6 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
         }}
       />
     </main>
+    </CardImagesProvider>
   );
 }

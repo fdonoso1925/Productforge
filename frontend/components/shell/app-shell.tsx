@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, FileText, History, Home, type LucideIcon, Megaphone, PackagePlus, Plus, Settings, ShoppingBag, X } from "lucide-react";
+import { BarChart3, FileText, History, Home, type LucideIcon, Megaphone, MoreHorizontal, PackagePlus, Plus, Settings, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { LocaleSwitch } from "@/components/locale-switch";
@@ -24,6 +24,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const th = useTranslations("home");
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  // Hoja «Más» del móvil: las secciones que no caben en la barra inferior.
+  const [more, setMore] = useState(false);
   const [lastPath, setLastPath] = useState(pathname);
   const firstOption = useRef<HTMLAnchorElement>(null);
 
@@ -31,6 +33,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (lastPath !== pathname) {
     setLastPath(pathname);
     setOpen(false);
+    setMore(false);
   }
 
   useEffect(() => {
@@ -40,18 +43,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  useEffect(() => {
+    if (!more) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [more]);
+
   if (PUBLIC.test(pathname)) return <>{children}</>;
 
   const tabs: Tab[] = [
     { href: "/", label: tc("home"), icon: Home, active: pathname === "/" },
     { href: "/history", label: tc("history"), icon: History, active: pathname.startsWith("/history") },
     { href: "/ads", label: t("createAds"), icon: Megaphone, active: pathname.startsWith("/ads") },
-    { href: "/settings", label: tc("settings"), icon: Settings, active: pathname.startsWith("/settings") },
-    // Solo en la barra lateral (ahí Ajustes va al final): la barra inferior del móvil usa los cuatro primeros.
     { href: "/pages", label: t("pages"), icon: FileText, active: pathname.startsWith("/pages") },
-    { href: "/campaigns", label: t("campaigns"), icon: BarChart3, active: pathname.startsWith("/campaigns") },
-    { href: "/hotmart", label: t("hotmart"), icon: ShoppingBag, active: pathname.startsWith("/hotmart") },
+    { href: "/results", label: t("results"), icon: BarChart3, active: pathname.startsWith("/results") },
+    { href: "/settings", label: tc("settings"), icon: Settings, active: pathname.startsWith("/settings") },
   ];
+  // Móvil: Inicio, Historial, «+», Anuncios y «Más» (Páginas, Resultados y Ajustes).
+  const moreTabs = tabs.slice(3);
 
   const options = [
     { href: "/new", title: t("createPackage"), hint: t("createPackageHint"), icon: PackagePlus, accent: false },
@@ -116,7 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
         <nav aria-label={t("main")} className="flex flex-col gap-1.5">
-          {[...tabs.slice(0, 3), ...tabs.slice(4), tabs[3]].map((tab) => (
+          {tabs.map((tab) => (
             <Link
               key={tab.href}
               href={tab.href}
@@ -161,10 +171,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Plus className="size-7" aria-hidden />
           </button>
         </div>
-        {[tabs[2], tabs[3]].map((tab) => (
-          <TabLink key={tab.href} tab={tab} />
-        ))}
+        <TabLink tab={tabs[2]} />
+        <button
+          type="button"
+          onClick={() => setMore(true)}
+          aria-haspopup="dialog"
+          aria-expanded={more}
+          className={`flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-xs font-bold ${
+            moreTabs.some((x) => x.active) ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <MoreHorizontal className={`size-5 ${moreTabs.some((x) => x.active) ? "text-primary" : ""}`} aria-hidden />
+          <span className="max-w-full truncate">{t("more")}</span>
+        </button>
       </nav>
+
+      {/* Hoja «Más» (móvil) */}
+      {more && (
+        <div className="md:hidden">
+          <div className="fixed inset-0 z-40 bg-black/60" onClick={() => setMore(false)} aria-hidden />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("more")}
+            className="fixed inset-x-0 bottom-0 z-50 rounded-t-[28px] border-t bg-popover px-5 pt-3 pb-9"
+          >
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-input" aria-hidden />
+            <div className="mb-3.5 flex items-center justify-between">
+              <p className="font-heading text-[22px] font-semibold tracking-tight">{t("more")}</p>
+              <button
+                type="button"
+                onClick={() => setMore(false)}
+                aria-label={t("close")}
+                className="flex size-10 items-center justify-center rounded-full glass"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+            <ul className="flex flex-col gap-2.5">
+              {moreTabs.map((tab) => (
+                <li key={tab.href}>
+                  <Link
+                    href={tab.href}
+                    aria-current={tab.active ? "page" : undefined}
+                    className={`flex items-center gap-3 rounded-[18px] p-4 text-base font-bold ${
+                      tab.active ? "bg-accent text-foreground" : "glass text-foreground hover:border-primary/45"
+                    }`}
+                  >
+                    <tab.icon className="size-5 shrink-0" aria-hidden />
+                    {tab.label}
+                    <PendingDot />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* Hoja inferior (móvil) */}
       {open && (

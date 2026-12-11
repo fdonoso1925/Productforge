@@ -28,8 +28,8 @@
     "title": "Meus produtos",
     "metrics": "Resumo",
     "products": "Produtos",
-    "purchases": "Compras",
-    "revenue": "Receita",
+    "purchases": "Vendas",
+    "revenue": "Faturamento líquido (USD)",
     "recent": "Produtos recentes",
     "newShort": "Novo",
     "createAds": "Criar anúncios",
@@ -58,7 +58,15 @@
     "home": "Início",
     "history": "Histórico",
     "settings": "Configurações",
-    "processing": "Processando…"
+    "processing": "Processando…",
+    "preview": {
+      "open": "Ver «{name}» em tamanho grande",
+      "close": "Fechar",
+      "download": "Baixar",
+      "previous": "Anterior",
+      "next": "Próxima",
+      "position": "{n} de {total}"
+    }
   },
   "markets": {
     "pt-BR": "Português (Brasil)",
@@ -366,6 +374,40 @@
         "phone": "Celular",
         "bundle": "Pacote digital"
       }
+    },
+    "hotmartImage": {
+      "title": "Imagem para a Hotmart",
+      "hint": "A imagem quadrada do produto para cadastrar na Hotmart: o pack com a sua capa e as cores do modelo, com o nome ou sem ele. Sem selos, preços nem promessas.",
+      "cta": "Criar imagem para a Hotmart",
+      "remake": "Criar de novo",
+      "making": "Desenhando a imagem…",
+      "download": "Baixar imagem {variant}",
+      "specs": "1200 × 1200 px, JPEG com menos de 1 MB. A Hotmart aceita JPG, PNG ou GIF de até 5 MB: envie em Produtos → seu produto → Informações → Imagem do produto.",
+      "variants": {
+        "title": "Com o nome",
+        "clean": "Só o produto"
+      },
+      "card": {
+        "use": "Usar no card",
+        "used": "No card",
+        "clear": "Tirar do card",
+        "saving": "Salvando…",
+        "inUse": "O card do produto já usa uma imagem para a Hotmart. Crie de novo para trocar."
+      }
+    },
+    "bumpsHotmart": {
+      "title": "Order bumps para a Hotmart",
+      "hint": "Cada order bump é cadastrado na Hotmart como um produto separado. Aqui estão o nome, uma descrição com mais de 200 caracteres (montada com o conteúdo do pacote, sem IA) e a imagem quadrada com a capa dele.",
+      "bump": "Order bump {n}",
+      "price": "preço sugerido {price}",
+      "copyName": "Copiar nome",
+      "copyDescription": "Copiar descrição",
+      "copied": "Copiado",
+      "description": "Descrição para a Hotmart",
+      "chars": "{count} caracteres (mínimo {min})",
+      "image": "Imagem do produto",
+      "makeImage": "Criar imagem",
+      "imageSpecs": "600 × 600 px, JPG com menos de 1 MB (a Hotmart pede JPG ou PNG de até 5 MB)."
     }
   },
   "history": {
@@ -537,7 +579,12 @@
           "client_secret": "É um segredo: fica criptografado e não é exibido de novo.",
           "basic": "Opcional: só se a Hotmart entregar já montado."
         }
-      }
+      },
+      "edit": "Editar",
+      "cancel": "Cancelar",
+      "empty": "Sem dado",
+      "savedNotice": "Alterações salvas.",
+      "editHint": "Altere só o que precisar: os campos que você deixar vazios mantêm o valor salvo."
     }
   },
   "ads": {
@@ -695,7 +742,26 @@
       "results": "Resultados",
       "iterate": "Iterar",
       "recomposePhotos": "{count, plural, one {Pôr foto de fundo em # anúncio} other {Pôr foto de fundo em # anúncios}}",
-      "recomposePhotosHint": "Recompõe os anúncios feitos sem foto. Não usa IA e as fotos são grátis."
+      "recomposePhotosHint": "Recompõe os anúncios feitos sem foto. Não usa IA e as fotos são grátis.",
+      "steps": {
+        "label": "Etapas do lote",
+        "ads": "Anúncios",
+        "videos": "Vídeos",
+        "publish": "Publicar",
+        "results": "Resultados",
+        "hint": {
+          "ads": "Revise e edite os textos de cada anúncio e componha as imagens. O que você muda à mão não gasta IA.",
+          "videos": "Opcional: um vídeo curto por ângulo para Reels e o feed.",
+          "publish": "Suba os anúncios para a Meta (sempre pausados), baixe em um ZIP ou copie para o seu Drive.",
+          "results": "Traga as métricas do Gerenciador de Anúncios para saber qual ângulo e qual modelo vendem mais."
+        },
+        "next": "Próximo: publicar",
+        "needImages": "Primeiro componha as imagens na etapa 1.",
+        "downloadTitle": "Baixar o lote",
+        "downloadHint": "Um ZIP com todas as imagens por formato e um CSV com os textos para o Gerenciador de Anúncios.",
+        "resultsHint": "As métricas de cada anúncio aparecem no seu cartão (etapa 1, «Resultados»). O resumo e os vencedores estão em",
+        "resultsLink": "Resultados › Aprendizado"
+      }
     },
     "editor": {
       "title": "Editar texto",
@@ -808,8 +874,8 @@
       "budget": "Orçamento diário ({currency})",
       "countries": "Países",
       "countriesHint": "Códigos de 2 letras separados por vírgula, por exemplo BR, PT.",
-      "publish": "Criar anúncios pausados",
-      "retry": "Completar os que faltam",
+      "publish": "Enviar para a Meta (pausado)",
+      "retry": "Completar o envio para a Meta",
       "confirm": "Clique de novo para criá-los no Meta",
       "status": {
         "none": "Ainda não foi enviado ao Meta.",
@@ -828,14 +894,26 @@
         "label": "Como o orçamento é distribuído",
         "recommended": "Recomendado",
         "cbo": {
-          "name": "CBO · orçamento da campanha",
-          "hint": "Um conjunto por ângulo e o orçamento diário na campanha: a Meta o leva para o ângulo que consegue vendas mais baratas. O melhor para vender e para a rentabilidade."
+          "name": "CBO · 3 campanhas × 1 conjunto × 5 anúncios",
+          "hint": "3 campanhas com orçamento de campanha, cada uma com 1 conjunto e 5 anúncios diferentes (15 no total), misturando imagens e vídeos de ângulos diferentes. O orçamento diário é o total e é dividido entre as 3. O melhor para encontrar anúncios que vendem com lucro."
         },
         "abo": {
-          "name": "ABO · orçamento por conjunto",
-          "hint": "Um conjunto por ângulo e o orçamento diário dividido em partes iguais. Útil para comparar ângulos de forma equilibrada antes de escalar."
+          "name": "ABO · 1 campanha, um conjunto por ângulo",
+          "hint": "Uma campanha com um conjunto por ângulo e o orçamento diário dividido em partes iguais; um anúncio por imagem e formato. Útil para comparar ângulos de forma equilibrada."
         },
-        "summary": "{mode} · {adsets} conjunto(s) de anúncios"
+        "summary": "{mode} · {adsets} conjunto(s) de anúncios",
+        "summarySplit": "CBO · {campaigns} campanha(s) × 1 conjunto · {total} anúncio(s)"
+      },
+      "conflict": {
+        "text": "A campanha deste lote continua na Meta com outros ajustes ({changed}). Volte aos ajustes originais para completá-la ou crie uma campanha nova.",
+        "newCampaign": "Criar campanha nova",
+        "hint": "A campanha anterior fica na Meta como está."
+      },
+      "newCampaign": "Criar campanha nova",
+      "missing": "Para enviar falta: {fields}.",
+      "budgetHint": {
+        "cbo": "Total do dia: é dividido em partes iguais entre as campanhas.",
+        "abo": "Total do dia: é dividido em partes iguais entre os conjuntos."
       }
     },
     "angleNames": {
@@ -990,6 +1068,34 @@
       "lemoOff": "Os estilos do Lemo aparecem quando o renderizador do Lemo-Opuscar está instalado no servidor.",
       "lemoHint": "Mesmo roteiro e mesmas regras, outra estética. O Lemo grava cada quadro com um navegador: leva uns 30 segundos.",
       "restyle": "Compor em {look}"
+    },
+    "metaPlan": {
+      "title": "O que vai para a Meta",
+      "summary": "{images} imagens e {videos} vídeos, em {angles} conjunto(s) de anúncios (um por ângulo). Tudo fica pausado.",
+      "allUploaded": "Os {count} anúncios já estão na Meta (pausados).",
+      "nothing": "Ainda não há imagens nem vídeos prontos para subir.",
+      "refresh": "Atualizar",
+      "groups": {
+        "upload": "Serão enviados",
+        "uploaded": "Já estão na Meta",
+        "skipped": "Não serão enviados",
+        "reserve": "De reserva"
+      },
+      "kind": {
+        "image": "Imagem",
+        "video": "Vídeo"
+      },
+      "reasons": {
+        "red": "Em vermelho no semáforo de políticas: corrija na etapa 1.",
+        "not_rendered": "Falta compor a imagem (etapa 1).",
+        "not_ready": "O vídeo não está pronto (etapa 2)."
+      },
+      "summarySplit": "{campaigns} campanha(s) CBO com 1 conjunto cada: {ads} anúncios diferentes ({images} de imagem e {videos} vídeos). Tudo fica pausado.",
+      "missing": "Faltam {count} anúncio(s) diferentes para chegar a {target}: crie mais anúncios (etapa 1) ou vídeos (etapa 2), ou envie os que há.",
+      "noVideos": "Nenhuma campanha tem vídeo: crie vídeos na etapa 2 para misturar formatos.",
+      "campaign": "Campanha {n} · {count} anúncio(s)",
+      "reserveHint": "Prontos, mas fora dos 15: ficam para o próximo teste ou para substituir os que não venderem.",
+      "ads": "{count} anúncios"
     }
   },
   "pages": {
@@ -1232,7 +1338,9 @@
     "createPage": "Página de vendas",
     "createPageHint": "Uma página pensada para converter, a partir do seu pacote",
     "createAdsHint": "Criativos para Meta Ads prontos para subir",
-    "campaigns": "Campanhas"
+    "campaigns": "Campanhas",
+    "results": "Resultados",
+    "more": "Mais"
   },
   "detail": {
     "backHistory": "Voltar ao histórico",
@@ -1249,7 +1357,13 @@
     "measures": "Medidas",
     "deliverables": "Entregáveis",
     "template": "Modelo",
-    "ready": "Pacote pronto"
+    "ready": "Pacote pronto",
+    "tabsLabel": "Seções do pacote",
+    "tabs": {
+      "files": "Arquivos",
+      "sell": "Vender",
+      "versions": "Versões"
+    }
   },
   "campaigns": {
     "title": "Campanhas da Meta",
@@ -1330,6 +1444,15 @@
       "baseWithoutPrice": "Para mostrar o preço normal, escreva também o preço de venda.",
       "baseNotHigher": "O preço normal deve ser maior que o de venda.",
       "invalid": "Escreva só o número, por exemplo 47 ou 47,90."
+    }
+  },
+  "results": {
+    "title": "Resultados",
+    "tabs": {
+      "campaigns": "Campanhas",
+      "sales": "Vendas",
+      "profit": "Rentabilidade",
+      "learning": "Aprendizado"
     }
   }
 }
