@@ -14,6 +14,8 @@ import type {
   ImportReport,
   Insights,
   MetaBatch,
+  BudgetMode,
+  MetaPlan,
   MetaPublishInput,
   MetaStatus,
   Proof,
@@ -57,6 +59,8 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public errors: string[] = [],
+    /** Código de negocio del backend (p. ej. «campaign_settings_changed»), si lo trae. */
+    public code?: string,
   ) {
     super(message);
   }
@@ -77,7 +81,8 @@ export async function apiFetch<T>(path: string, token: string, init: RequestInit
     const body = await response.json().catch(() => ({}));
     const detail = body?.detail;
     const errors: string[] = body?.errors ?? detail?.errors ?? [];
-    throw new ApiError(response.status, typeof detail === "string" ? detail : response.statusText, errors);
+    const message = typeof detail === "string" ? detail : typeof detail?.message === "string" ? detail.message : response.statusText;
+    throw new ApiError(response.status, message, errors, typeof detail?.code === "string" ? detail.code : undefined);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -95,6 +100,18 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Las acciones (todo lo que no es GET) encienden el indicador global «Procesando…».
   return isAction(init) ? track(work) : work;
 }
+
+/** Lo que hace falta para registrar un order bump como producto en Hotmart. */
+export type BumpHotmart = {
+  order: number;
+  title: string;
+  format: string;
+  price: number | null;
+  currency: string | null;
+  checkout_text: string;
+  description: string;
+  image_urls: Record<string, string>;
+};
 
 export type OutlineRequest = {
   niche: string;
@@ -285,6 +302,22 @@ export const api = {
   metaCampaign: (campaignId: string, query: string, refresh = false) =>
     call<CampaignDetail>(`/ads/meta/campaigns/${campaignId}?${query}${refresh ? "&refresh=true" : ""}`),
   /** Mockups de la portada (libro, tablet, celular, pack): URLs firmadas de PNG transparentes. */
+  productCardImages: (ids: string[]) =>
+    call<{ urls: Record<string, string> }>(`/products/card-images?ids=${encodeURIComponent(ids.join(","))}`),
+  setProductCardImage: (productId: string, variant: "title" | "clean") =>
+    call<{ url: string | null }>(`/products/${productId}/card-image`, { method: "PUT", body: JSON.stringify({ variant }) }),
+  clearProductCardImage: (productId: string) =>
+    call<{ url: string | null }>(`/products/${productId}/card-image`, { method: "DELETE" }),
+  bumpsHotmart: (productId: string) => call<{ bumps: BumpHotmart[] }>(`/products/${productId}/order-bumps/hotmart`),
+  bumpHotmartImage: (productId: string, order: number) =>
+    call<{ urls: Record<string, string> }>(`/products/${productId}/order-bumps/${order}/hotmart-image`, {
+      method: "POST",
+    }),
+  savedHotmartImage: (productId: string) =>
+    call<{ urls: Record<string, string> }>(`/products/${productId}/hotmart-image`),
+  savedMockups: (productId: string) => call<{ urls: Record<string, string> }>(`/products/${productId}/mockups`),
+  productHotmartImage: (productId: string) =>
+    call<{ urls: Record<string, string> }>(`/products/${productId}/hotmart-image`, { method: "POST" }),
   productMockups: (productId: string) =>
     call<{ urls: Record<string, string> }>(`/products/${productId}/mockups`, { method: "POST" }),
   /** Tipos de cambio a USD (unidades por dólar) por día y el último conocido. */
@@ -302,6 +335,7 @@ export const api = {
   adsMeta: (batchId: string) => call<MetaBatch>(`/ads/batches/${batchId}/meta`),
   adsMetaPublish: (batchId: string, body: MetaPublishInput) =>
     call<{ job_id: string }>(`/ads/batches/${batchId}/meta`, { method: "POST", body: JSON.stringify(body) }),
+  adsMetaPlan: (batchId: string, mode: BudgetMode) => call<MetaPlan>(`/ads/batches/${batchId}/meta/plan?mode=${mode}`),
   adsMetaSync: (batchId: string) =>
     call<{ job_id: string }>(`/ads/batches/${batchId}/meta/sync`, { method: "POST" }),
   adsSaveResult: (creativeId: string, body: ResultInput) =>

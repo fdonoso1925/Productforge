@@ -1,8 +1,7 @@
-import { setRequestLocale } from "next-intl/server";
-import { CampaignsView } from "@/components/campaigns/campaigns-view";
+import { redirect } from "@/i18n/navigation";
 
-export default async function CampaignsPage({ params }: PageProps<"/[locale]/campaigns">) {
+// Esta pantalla vive ahora en «Resultados» (una pestaña): se conserva el enlace viejo.
+export default async function Page({ params }: PageProps<"/[locale]/campaigns">) {
   const { locale } = await params;
-  setRequestLocale(locale);
-  return <CampaignsView />;
+  redirect({ href: "/results?tab=campaigns", locale });
 }

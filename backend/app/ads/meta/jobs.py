@@ -5,10 +5,13 @@ guardado en `ad_batches.meta` / `ad_creatives.meta` / `ad_videos.meta`, así que
 fallo completa lo que falta sin duplicar nada. Un conjunto de anuncios por ángulo de venta (los
 videos van al conjunto de su ángulo: miniatura → video → espera a que Meta lo procese → creativo de
 video → anuncio en pausa), con el presupuesto según `budget_mode`:
-- `cbo` (por defecto, lo mejor para ventas y rentabilidad): el presupuesto diario va en la campaña y
-  Meta lo mueve hacia el ángulo que consigue compras más baratas.
-- `abo`: el presupuesto diario se reparte en partes iguales entre los conjuntos (prueba pareja).
-Las campañas creadas antes (un solo conjunto, `adset_id`) se completan igual que antes.
+- `cbo` (por defecto, lo mejor para ventas y rentabilidad): estructura 3-1-5 (`structure.py`): 3
+  campañas CBO × 1 conjunto × 5 anuncios distintos (imágenes con sus formatos juntos y videos,
+  ángulos mezclados); el presupuesto diario es el total y se divide entre las campañas.
+- `abo`: una campaña con un conjunto por ángulo y el presupuesto repartido en partes iguales entre
+  los conjuntos (prueba pareja); un anuncio por archivo.
+Las campañas creadas antes se completan como se crearon: un solo conjunto (`adset_id`) o CBO con un
+conjunto por ángulo (`adset_ids` sin `structure`).
 
 `ad_meta_sync` copia el rendimiento diario de cada anuncio de imagen a `ad_results`
 (`source = 'meta'`); las métricas derivadas se siguen calculando de los totales. Las métricas de
@@ -21,6 +24,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from app.ads.meta import structure
 from app.ads.meta.client import MetaClient, MetaError
 from app.integrations.credentials import resolve_meta
 
@@ -121,6 +125,13 @@ async def run_ad_meta_publish(job: dict, deps: Any) -> None:
     video_repo = getattr(deps, "videos", None)
     all_videos = await video_repo.list_for_batch(batch["id"]) if video_repo else []
     videos = [v for v in all_videos if publishable_video(v)]
+    legacy = bool(state.get("adset_id")) and not state.get("adset_ids")
+    # Campañas anteriores a la opción: un solo conjunto con su presupuesto (ABO).
+    mode = "abo" if legacy else state.get("budget_mode") or "cbo"
+    state["budget_mode"] = mode
+    if uses_split(state):
+        await publish_split(job, deps, meta, batch, state, every, creatives, all_videos, videos)
+        return
     skipped = len(every) - len(creatives) + len(all_videos) - len(videos)
     total = len(creatives) + len(videos)
     state.update(status="publishing", total=total, skipped=skipped, uploaded=0, failed=0)
@@ -129,10 +140,6 @@ async def run_ad_meta_publish(job: dict, deps: Any) -> None:
 
     brief_name = (batch.get("brief") or {}).get("product_name", "")
     today = datetime.now(UTC).date().isoformat()
-    legacy = bool(state.get("adset_id")) and not state.get("adset_ids")
-    # Campañas anteriores a la opción: un solo conjunto con su presupuesto (ABO).
-    mode = "abo" if legacy else state.get("budget_mode") or "cbo"
-    state["budget_mode"] = mode
     budget = float(state["daily_budget"])
     angles = sorted({x.get("angle") or "general" for x in [*creatives, *videos]})
     try:
@@ -209,30 +216,7 @@ async def run_ad_meta_publish(job: dict, deps: Any) -> None:
             return
         async with semaphore:
             try:
-                name = v["filename"].removesuffix(".mp4")
-                if not ids.get("thumbnail_hash"):
-                    thumb = await deps.storage.download(v["thumb_path"])
-                    ids["thumbnail_hash"] = await meta.upload_image(f"{name}.png", thumb)
-                    await deps.videos.update(v["id"], meta=ids)
-                if not ids.get("video_id"):
-                    data = await deps.storage.download(v["storage_path"])
-                    ids["video_id"] = await meta.upload_video(v["filename"], data)
-                    await deps.videos.update(v["id"], meta=ids)
-                if not ids.get("creative_id"):
-                    await meta.wait_video_ready(ids["video_id"])
-                    ids["creative_id"] = await meta.create_video_creative(
-                        name=name,
-                        video_id=ids["video_id"],
-                        thumbnail_hash=ids["thumbnail_hash"],
-                        link=state["link_url"],
-                        **video_text(v),
-                    )
-                    await deps.videos.update(v["id"], meta=ids)
-                ids["ad_id"] = await meta.create_ad(
-                    name=name, adset_id=adset_for(v), creative_id=ids["creative_id"]
-                )
-                ids.pop("error", None)
-                await deps.videos.update(v["id"], meta=ids)
+                ids = await upload_video_ad(deps, meta, v, ids, adset_for(v), state["link_url"])
                 state["uploaded"] += 1
             except MetaError as exc:
                 logger.warning("falló un video en Meta (código %s)", exc.code)
@@ -248,6 +232,213 @@ async def run_ad_meta_publish(job: dict, deps: Any) -> None:
     await deps.batches.update(batch["id"], meta=final)
     if state["failed"]:
         raise MetaError(f"{state['failed']} anuncio(s) sin subir: {errors[0]}")
+
+
+def uses_split(state: dict) -> bool:
+    """¿Este lote va (o ya fue) con la estructura 3-1-5? Lo ya creado conserva su estructura."""
+    if state.get("structure") == structure.STRUCTURE:
+        return True
+    already = state.get("campaign_id") or state.get("adset_id") or state.get("adset_ids")
+    return state.get("budget_mode") == "cbo" and not already
+
+
+def campaign_ids(state: dict) -> list[str]:
+    """Todas las campañas del lote (3-1-5 guarda varias; las anteriores, una)."""
+    ids = [c["campaign_id"] for c in state.get("campaigns") or [] if c.get("campaign_id")]
+    if not ids and state.get("campaign_id"):
+        ids = [state["campaign_id"]]
+    return ids
+
+
+async def publish_split(
+    job: dict,
+    deps: Any,
+    meta: MetaClient,
+    batch: dict,
+    state: dict,
+    every: list[dict],
+    creatives: list[dict],
+    all_videos: list[dict],
+    videos: list[dict],
+) -> None:
+    """CBO 3-1-5: hasta 3 campañas, cada una con 1 conjunto y hasta 5 anuncios distintos."""
+    pieces = {
+        p.key: p for p in [*structure.image_pieces(creatives), *structure.video_pieces(videos)]
+    }
+    plan: list[dict] = list(state.get("campaigns") or [])
+    if not plan:
+        plan = [{"keys": keys} for keys in structure.assign(list(pieces.values()))]
+    if not plan:
+        raise MetaError("no hay imágenes ni videos listos para subir")
+    planned = [k for c in plan for k in c["keys"] if k in pieces]
+    # Lo que no se sube: lo que no está listo o en rojo, y las piezas que quedan de reserva.
+    all_pieces = len(structure.image_pieces(every)) + len(all_videos)
+    state.update(
+        structure=structure.STRUCTURE,
+        campaigns=plan,
+        status="publishing",
+        total=len(planned),
+        skipped=max(all_pieces - len(planned), 0),
+        uploaded=0,
+        failed=0,
+    )
+    state.pop("error", None)
+    await deps.batches.update(batch["id"], meta=state)
+
+    brief_name = (batch.get("brief") or {}).get("product_name", "")
+    today = datetime.now(UTC).date().isoformat()
+    budget = structure.campaign_budget(float(state["daily_budget"]), len(plan))
+    try:
+        state["currency"] = await meta.currency()
+        for i, campaign in enumerate(plan, start=1):
+            if not campaign.get("campaign_id"):
+                campaign["campaign_id"] = await meta.create_campaign(
+                    f"ProductForge · {brief_name} · {today} · CBO {i}/{len(plan)}",
+                    state["objective"],
+                    daily_budget=budget,
+                )
+                state["campaign_id"] = state.get("campaign_id") or campaign["campaign_id"]
+                await deps.batches.update(batch["id"], meta=state)
+            if not campaign.get("adset_id"):
+                campaign["adset_id"] = await meta.create_adset(
+                    name=f"{brief_name} · campaña {i}",
+                    campaign_id=campaign["campaign_id"],
+                    objective=state["objective"],
+                    daily_budget=None,
+                    countries=list(state["countries"]),
+                )
+                await deps.batches.update(batch["id"], meta=state)
+    except MetaError as exc:
+        await deps.batches.update(batch["id"], meta={**state, "status": "error", "error": str(exc)})
+        raise
+
+    semaphore = asyncio.Semaphore(PUBLISH_CONCURRENCY)
+    errors: list[str] = []
+
+    async def image(piece: structure.Piece, adset_id: str) -> None:
+        primary = piece.primary
+        ids: dict = dict(primary.get("meta") or {})
+        if piece.uploaded:
+            state["uploaded"] += 1
+            return
+        async with semaphore:
+            try:
+                hashes: dict[str, str] = {}
+                for row in piece.rows:
+                    row_ids: dict = dict(row.get("meta") or {})
+                    if not row_ids.get("image_hash"):
+                        data = await deps.storage.download(row["storage_path"])
+                        row_ids["image_hash"] = await meta.upload_image(row["filename"], data)
+                        await deps.creatives.update(row["id"], meta=row_ids)
+                        row["meta"] = row_ids
+                    hashes[row["id"]] = row_ids["image_hash"]
+                ids = dict(primary.get("meta") or {})
+                text = ad_text(primary)
+                name = primary["filename"].removesuffix(".png")  # así lo empareja el CSV
+                feed, vertical = piece.feed, piece.vertical
+                if not ids.get("creative_id"):
+                    if feed and vertical:
+                        try:
+                            ids["creative_id"] = await meta.create_placement_creative(
+                                name=name,
+                                feed_hash=hashes[feed["id"]],
+                                vertical_hash=hashes[vertical["id"]],
+                                link=state["link_url"],
+                                **text,
+                            )
+                            ids["placements"] = [feed.get("ratio"), vertical.get("ratio")]
+                        except MetaError as exc:
+                            # Si Meta no acepta los dos formatos juntos, el anuncio sale igual
+                            # con la imagen del feed (Meta la adapta a las demás ubicaciones).
+                            logger.warning("Meta rechazó formatos por ubicación (%s)", exc.code)
+                    if not ids.get("creative_id"):
+                        ids["creative_id"] = await meta.create_creative(
+                            name=name,
+                            image_hash=hashes[primary["id"]],
+                            link=state["link_url"],
+                            **text,
+                        )
+                    await deps.creatives.update(primary["id"], meta=ids)
+                ids["ad_id"] = await meta.create_ad(
+                    name=name, adset_id=adset_id, creative_id=ids["creative_id"]
+                )
+                await deps.creatives.update(primary["id"], meta=ids)
+                for row in piece.rows:  # los otros formatos apuntan al anuncio de su mensaje
+                    if row["id"] != primary["id"]:
+                        others = {**(row.get("meta") or {}), "ad_of": primary["id"]}
+                        await deps.creatives.update(row["id"], meta=others)
+                state["uploaded"] += 1
+            except MetaError as exc:
+                logger.warning("falló un anuncio en Meta (código %s)", exc.code)
+                errors.append(str(exc))
+                state["failed"] += 1
+
+    async def video(piece: structure.Piece, adset_id: str) -> None:
+        await publish_video(piece.rows[0], adset_id)
+
+    async def publish_video(v: dict, adset_id: str) -> None:
+        ids: dict = dict(v.get("meta") or {})
+        if ids.get("ad_id"):
+            state["uploaded"] += 1
+            return
+        async with semaphore:
+            try:
+                ids = await upload_video_ad(deps, meta, v, ids, adset_id, state["link_url"])
+                state["uploaded"] += 1
+            except MetaError as exc:
+                logger.warning("falló un video en Meta (código %s)", exc.code)
+                errors.append(str(exc))
+                state["failed"] += 1
+                await deps.videos.update(v["id"], meta={**ids, "error": str(exc)[:300]})
+
+    tasks = []
+    for campaign in plan:
+        for key in campaign["keys"]:
+            piece = pieces.get(key)
+            if piece is None:  # ya no está lista (p. ej. la marcaron en rojo): no se sube
+                continue
+            run = image if piece.kind == "image" else video
+            tasks.append(run(piece, campaign["adset_id"]))
+    await asyncio.gather(*tasks)
+    status = "done" if not state["failed"] else ("partial" if state["uploaded"] else "error")
+    final = {**state, "status": status, "published_at": datetime.now(UTC).isoformat()}
+    if errors:
+        final["error"] = errors[0]
+    await deps.batches.update(batch["id"], meta=final)
+    if state["failed"]:
+        raise MetaError(f"{state['failed']} anuncio(s) sin subir: {errors[0]}")
+
+
+async def upload_video_ad(
+    deps: Any, meta: MetaClient, v: dict, ids: dict, adset_id: str, link: str
+) -> dict:
+    """Miniatura → video → espera a que Meta lo procese → creativo de video → anuncio en pausa.
+    Guarda cada paso en `ad_videos.meta` para reanudar sin repetir."""
+    name = v["filename"].removesuffix(".mp4")
+    if not ids.get("thumbnail_hash"):
+        thumb = await deps.storage.download(v["thumb_path"])
+        ids["thumbnail_hash"] = await meta.upload_image(f"{name}.png", thumb)
+        await deps.videos.update(v["id"], meta=ids)
+    if not ids.get("video_id"):
+        data = await deps.storage.download(v["storage_path"])
+        ids["video_id"] = await meta.upload_video(v["filename"], data)
+        await deps.videos.update(v["id"], meta=ids)
+    if not ids.get("creative_id"):
+        await meta.wait_video_ready(ids["video_id"])
+        ids["creative_id"] = await meta.create_video_creative(
+            name=name,
+            video_id=ids["video_id"],
+            thumbnail_hash=ids["thumbnail_hash"],
+            link=link,
+            **video_text(v),
+        )
+        await deps.videos.update(v["id"], meta=ids)
+    ids["ad_id"] = await meta.create_ad(
+        name=name, adset_id=adset_id, creative_id=ids["creative_id"]
+    )
+    ids.pop("error", None)
+    await deps.videos.update(v["id"], meta=ids)
+    return ids
 
 
 async def run_ad_meta_sync(job: dict, deps: Any) -> None:

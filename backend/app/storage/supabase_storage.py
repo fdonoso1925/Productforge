@@ -34,6 +34,21 @@ class SupabaseStorage:
         response.raise_for_status()
         return f"{self._base}{response.json()['signedURL']}"
 
+    async def existing_signed_urls(self, paths: list[str], expires_in: int) -> dict[str, str]:
+        """URLs firmadas de varios archivos en UNA petición; los que no existen se omiten."""
+        if not paths:
+            return {}
+        response = await self._client.post(
+            f"{self._base}/object/sign/{self._bucket}",
+            json={"expiresIn": expires_in, "paths": paths},
+        )
+        response.raise_for_status()
+        return {
+            row["path"]: f"{self._base}{row['signedURL']}"
+            for row in response.json()
+            if row.get("signedURL") and not row.get("error") and row.get("path") in paths
+        }
+
     async def download(self, path: str) -> bytes:
         response = await self._client.get(f"{self._base}/object/{self._bucket}/{quote(path)}")
         response.raise_for_status()

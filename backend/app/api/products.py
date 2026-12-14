@@ -1,9 +1,11 @@
 import asyncio
 import logging
-from typing import Annotated
+from io import BytesIO
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from app.auth import CurrentUser, get_current_user
@@ -11,17 +13,22 @@ from app.content import rules
 from app.content.schemas import Format, Market, PackageOutline, PackageRequest
 from app.db.supabase import NotFound
 from app.deps import ServicesDep
+from app.generators import bump_preview
 from app.generators.cover import (
     CoverSpec,
     image_exists,
     stored_spec,
 )
+from app.generators.hotmart_image import BUMP_SIZE, render_hotmart_image
+from app.generators.hotmart_image import SIZE as HOTMART_SIZE
+from app.generators.hotmart_text import bump_description
 from app.generators.mockups import MOCKUP_KINDS, render_mockup
 from app.pipeline.generate import package_request
 from app.pipeline.product_cover import book_spine, product_cover_png
 from app.pipeline.remodel import apply_formats, plan_remodel
 from app.security import ai_rate_limit, work_rate_limit
-from app.templates_engine.model import list_templates
+from app.templates_engine.model import list_templates, load_template
+from app.video.style import fonts_from
 
 logger = logging.getLogger("productforge.products")
 router = APIRouter(prefix="/products")
@@ -288,6 +295,15 @@ async def main_cover_png(services, product: dict, user_id: UUID) -> bytes:
     )
 
 
+@router.get("/{product_id}/mockups")
+async def saved_mockups(product_id: UUID, user: User, services: ServicesDep) -> MockupsResponse:
+    """Los mockups ya creados (vacío si nunca se crearon), para verlos sin redibujarlos."""
+    await owned_product(services, product_id, user)
+    paths = {f"{user.id}/{product_id}/mockups/{kind}.png": kind for kind in MOCKUP_KINDS}
+    found = await services.storage.existing_signed_urls(list(paths), SIGNED_URL_SECONDS)
+    return MockupsResponse(urls={paths[p]: url for p, url in found.items()})
+
+
 @router.post("/{product_id}/mockups", dependencies=[Depends(work_rate_limit)])
 async def make_mockups(product_id: UUID, user: User, services: ServicesDep) -> MockupsResponse:
     """Mockups de la portada (libro, tablet, celular y pack) como PNG transparentes para usar en
@@ -304,6 +320,300 @@ async def make_mockups(product_id: UUID, user: User, services: ServicesDep) -> M
         await services.storage.upload(path, png, "image/png")
         urls[kind] = await services.storage.signed_url(path, SIGNED_URL_SECONDS)
     return MockupsResponse(urls=urls)
+
+
+class HotmartImageResponse(BaseModel):
+    # «title» = con el nombre del producto arriba · «clean» = solo el pack del producto
+    urls: dict[str, str]
+
+
+@router.get("/{product_id}/hotmart-image")
+async def saved_hotmart_image(
+    product_id: UUID, user: User, services: ServicesDep
+) -> HotmartImageResponse:
+    """Las imágenes para Hotmart ya creadas (vacío si nunca se crearon)."""
+    await owned_product(services, product_id, user)
+    paths = {f"{user.id}/{product_id}/hotmart/imagen-{v}.jpg": v for v in ("title", "clean")}
+    found = await services.storage.existing_signed_urls(list(paths), SIGNED_URL_SECONDS)
+    return HotmartImageResponse(urls={paths[p]: url for p, url in found.items()})
+
+
+VARIANTS = ("title", "clean")
+# Lo que se ve en la imagen de Hotmart según el formato: una planilla o un mapa no son un libro.
+SCREEN_FORMATS = frozenset({"sheet", "mind_map", "concept_map", "editable_template"})
+
+
+def hotmart_path(user_id: UUID | str, product_id: UUID | str, prefix: str, variant: str) -> str:
+    return f"{user_id}/{product_id}/hotmart/{prefix}-{variant}.jpg"
+
+
+async def bump_product_image(services, product: dict, order: int):
+    """El order bump tal como es (sus páginas reales, su planilla o su mapa), dibujado con sus
+    archivos del paquete. None si todavía no tiene archivos que se puedan mostrar."""
+    items = await services.items.list_for_product(UUID(str(product["id"])))
+    item = next(
+        (i for i in items if i.get("role") == "order_bump" and i.get("order") == order), None
+    )
+    if not item:
+        return None
+    files = [
+        f
+        for f in await services.files.list_for_product(UUID(str(product["id"])))
+        if str(f.get("product_item_id")) == str(item["id"])
+    ]
+    by_type = {f["file_type"]: f for f in files}
+    template = await asyncio.to_thread(
+        load_template, services.settings.templates_dir, product["template_id"]
+    )
+    try:
+        if "pdf" in by_type:
+            pdf = await services.storage.download(by_type["pdf"]["storage_path"])
+            pages = await asyncio.to_thread(bump_preview.pdf_pages, pdf, item.get("format") or "")
+            return await asyncio.to_thread(bump_preview.page_fan, pages) if pages else None
+        if "xlsx" in by_type:
+            xlsx = await services.storage.download(by_type["xlsx"]["storage_path"])
+            tabs, rows = await asyncio.to_thread(bump_preview.sheet_table, xlsx)
+            if rows:
+                fonts = fonts_from(template, services.settings.templates_dir)
+                return await asyncio.to_thread(
+                    bump_preview.sheet_window, tabs, rows, template, fonts
+                )
+        if "png" in by_type:
+            png = await services.storage.download(by_type["png"]["storage_path"])
+            page = Image.open(BytesIO(png)).convert("RGB")
+            return await asyncio.to_thread(bump_preview.page_fan, [page])
+    except Exception:
+        logger.warning("imagen de Hotmart: no se pudo leer el archivo del order bump %s", order)
+    return None
+
+
+async def render_hotmart_pair(
+    services, product: dict, user_id: UUID, *, role: str, order: int, title: str, prefix: str
+) -> dict[str, str]:
+    """Dibuja y guarda las dos versiones (con nombre y sin él) de la imagen para Hotmart de una
+    pieza, con SU portada real. Devuelve las URLs firmadas."""
+    outline = product.get("outline") or {}
+    piece = (
+        outline.get("main")
+        if role == "main"
+        else (outline.get("order_bumps") or [{}] * (order + 1))[order]
+    ) or {}
+    template = await asyncio.to_thread(
+        load_template, services.settings.templates_dir, product["template_id"]
+    )
+    fonts = fonts_from(template, services.settings.templates_dir)
+    background = None
+    shown = None
+    if role == "order_bump":
+        # Un order bump es OTRO producto: se muestra como es y sobre otro color que el principal.
+        background = bump_preview.bump_background(template, order)
+        shown = await bump_product_image(services, product, order)
+    if shown is not None:
+        mockup = shown
+    else:
+        mockup = await cover_mockup(services, product, user_id, role, order, piece)
+    urls: dict[str, str] = {}
+    for variant in VARIANTS:
+        jpg = await asyncio.to_thread(
+            render_hotmart_image,
+            mockup,
+            template,
+            fonts,
+            title,
+            with_title=variant == "title",
+            background=background,
+            size=BUMP_SIZE if role == "order_bump" else HOTMART_SIZE,
+        )
+        path = hotmart_path(user_id, product["id"], prefix, variant)
+        await services.storage.upload(path, jpg, "image/jpeg")
+        urls[variant] = await services.storage.signed_url(path, SIGNED_URL_SECONDS)
+    return urls
+
+
+async def cover_mockup(services, product: dict, user_id: UUID, role: str, order: int, piece: dict):
+    """El mockup con la portada de la pieza (el principal siempre; un order bump sin archivos)."""
+    cover = await product_cover_png(
+        product,
+        user_id,
+        templates_dir=services.settings.templates_dir,
+        storage=services.storage,
+        images=getattr(services, "ad_images", None),
+        role=role,
+        order=order,
+    )
+    spine = await asyncio.to_thread(
+        book_spine,
+        services.settings.templates_dir,
+        product,
+        None if role == "main" else piece.get("title"),
+    )
+    kind = "tablet" if role != "main" and piece.get("format") in SCREEN_FORMATS else "bundle"
+    return await asyncio.to_thread(render_mockup, kind, cover, spine)
+
+
+@router.post("/{product_id}/hotmart-image", dependencies=[Depends(work_rate_limit)])
+async def make_hotmart_image(
+    product_id: UUID, user: User, services: ServicesDep
+) -> HotmartImageResponse:
+    """Imagen del producto para Hotmart (1200×1200 JPEG, cuadrada): el pack con la portada real y
+    los colores de la plantilla, con el nombre o sin él. Sin IA y sin textos inventados."""
+    product = await owned_product(services, product_id, user)
+    outline = product.get("outline") or {}
+    if not outline:
+        raise unprocessable("el producto aún no tiene portada")
+    title = outline.get("product_name") or product.get("title") or ""
+    urls = await render_hotmart_pair(
+        services, product, user.id, role="main", order=0, title=title, prefix="imagen"
+    )
+    return HotmartImageResponse(urls=urls)
+
+
+class BumpHotmart(BaseModel):
+    order: int
+    title: str
+    format: str
+    price: float | None  # el sugerido en la ficha comercial (si la hay)
+    currency: str | None  # la de la ficha comercial («BRL», «USD»…)
+    checkout_text: str
+    description: str  # para el campo «Descripción» de Hotmart (≥ 200 caracteres)
+    image_urls: dict[str, str]  # las imágenes ya creadas (vacío si nunca se crearon)
+
+
+class BumpsHotmartResponse(BaseModel):
+    bumps: list[BumpHotmart]
+
+
+def bump_offers(product: dict) -> list[dict]:
+    """La oferta de la ficha comercial de cada order bump (mismo título, o el mismo orden)."""
+    bumps = (product.get("outline") or {}).get("order_bumps") or []
+    offers = (product.get("commercial") or {}).get("order_bumps") or []
+    by_title = {" ".join((o.get("title") or "").split()).lower(): o for o in offers}
+    result = []
+    for i, bump in enumerate(bumps):
+        key = " ".join((bump.get("title") or "").split()).lower()
+        result.append(by_title.get(key) or (offers[i] if i < len(offers) else {}))
+    return result
+
+
+@router.get("/{product_id}/order-bumps/hotmart")
+async def bumps_for_hotmart(
+    product_id: UUID, user: User, services: ServicesDep
+) -> BumpsHotmartResponse:
+    """Lo que hace falta para registrar cada order bump como producto en Hotmart: nombre,
+    descripción (≥ 200 caracteres, armada sin IA con el contenido del paquete) e imágenes."""
+    product = await owned_product(services, product_id, user)
+    outline = product.get("outline") or {}
+    bumps = outline.get("order_bumps") or []
+    main_title = (outline.get("main") or {}).get("title") or ""
+    paths: dict[str, tuple[int, str]] = {
+        hotmart_path(user.id, product_id, f"bump-{i}", v): (i, v)
+        for i in range(len(bumps))
+        for v in VARIANTS
+    }
+    found = await services.storage.existing_signed_urls(list(paths), SIGNED_URL_SECONDS)
+    images: dict[int, dict[str, str]] = {}
+    for path, url in found.items():
+        i, variant = paths[path]
+        images.setdefault(i, {})[variant] = url
+    result = []
+    for i, (bump, offer) in enumerate(zip(bumps, bump_offers(product), strict=True)):
+        checkout = offer.get("checkout_text") or ""
+        result.append(
+            BumpHotmart(
+                order=i,
+                title=bump.get("title") or "",
+                format=bump.get("format") or "",
+                price=offer.get("price"),
+                currency=(product.get("commercial") or {}).get("currency"),
+                checkout_text=checkout,
+                description=bump_description(product["market"], bump, checkout, main_title),
+                image_urls=images.get(i, {}),
+            )
+        )
+    return BumpsHotmartResponse(bumps=result)
+
+
+@router.post(
+    "/{product_id}/order-bumps/{order}/hotmart-image", dependencies=[Depends(work_rate_limit)]
+)
+async def make_bump_hotmart_image(
+    product_id: UUID, order: int, user: User, services: ServicesDep
+) -> HotmartImageResponse:
+    """Imagen para Hotmart de un order bump, con su propia portada (sin IA)."""
+    product = await owned_product(services, product_id, user)
+    bumps = (product.get("outline") or {}).get("order_bumps") or []
+    if not 0 <= order < len(bumps):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "order bump no encontrado")
+    urls = await render_hotmart_pair(
+        services,
+        product,
+        user.id,
+        role="order_bump",
+        order=order,
+        title=bumps[order].get("title") or "",
+        prefix=f"bump-{order}",
+    )
+    return HotmartImageResponse(urls=urls)
+
+
+class CardImageIn(BaseModel):
+    variant: Literal["title", "clean"]
+
+
+class CardImageOut(BaseModel):
+    url: str | None
+
+
+class CardImagesOut(BaseModel):
+    urls: dict[str, str]  # id del producto → URL firmada de su imagen de tarjeta
+
+
+CARD_URL_SECONDS = 3600
+
+
+def card_path(user_id: UUID | str, product_id: UUID | str) -> str:
+    """La imagen de la tarjeta del producto (una por producto, bajo la carpeta del usuario)."""
+    return f"{user_id}/{product_id}/card.jpg"
+
+
+@router.get("/card-images")
+async def card_images(
+    user: User, services: ServicesDep, ids: Annotated[str, Query(max_length=4000)] = ""
+) -> CardImagesOut:
+    """URLs de las imágenes de tarjeta de varios productos (Inicio, Historial). Las rutas se arman
+    con la carpeta del usuario: el producto de otro nunca se resuelve. Sin imagen = no viene."""
+    try:
+        ids = list(dict.fromkeys(str(UUID(i)) for i in ids.split(",") if i.strip()))
+    except ValueError:
+        raise unprocessable("ids inválidos") from None
+    by_path = {card_path(user.id, pid): pid for pid in ids}
+    found = await services.storage.existing_signed_urls(list(by_path), CARD_URL_SECONDS)
+    return CardImagesOut(urls={by_path[path]: url for path, url in found.items()})
+
+
+@router.put("/{product_id}/card-image", dependencies=[Depends(work_rate_limit)])
+async def set_card_image(
+    product_id: UUID, body: CardImageIn, user: User, services: ServicesDep
+) -> CardImageOut:
+    """Usa una de las imágenes para Hotmart como imagen de la tarjeta del producto (se copia, así
+    volver a crear las de Hotmart no cambia la tarjeta)."""
+    await owned_product(services, product_id, user)
+    source = f"{user.id}/{product_id}/hotmart/imagen-{body.variant}.jpg"
+    try:
+        data = await services.storage.download(source)
+    except Exception:
+        raise unprocessable("primero crea la imagen para Hotmart") from None
+    path = card_path(user.id, product_id)
+    await services.storage.upload(path, data, "image/jpeg")
+    return CardImageOut(url=await services.storage.signed_url(path, CARD_URL_SECONDS))
+
+
+@router.delete("/{product_id}/card-image", dependencies=[Depends(work_rate_limit)])
+async def clear_card_image(product_id: UUID, user: User, services: ServicesDep) -> CardImageOut:
+    """Vuelve a la tarjeta dibujada de siempre."""
+    await owned_product(services, product_id, user)
+    await services.storage.delete([card_path(user.id, product_id)])
+    return CardImageOut(url=None)
 
 
 files_router = APIRouter(prefix="/files")

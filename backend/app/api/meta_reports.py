@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, status
 
 from app.ads.meta import reports
 from app.ads.meta.client import MetaError
+from app.ads.meta.jobs import campaign_ids
 from app.auth import CurrentUser, get_current_user
 from app.deps import ServicesDep
 from app.integrations.credentials import resolve_meta
@@ -78,11 +79,7 @@ async def list_campaigns(
     except MetaError as exc:
         raise _meta_failure(exc) from exc
     batches = await services.ad_batches.list_for_user(user.id, limit=500)
-    from_app = {
-        str((b.get("meta") or {}).get("campaign_id"))
-        for b in batches
-        if (b.get("meta") or {}).get("campaign_id")
-    }
+    from_app = {cid for b in batches for cid in campaign_ids(b.get("meta") or {})}
     report = reports.campaign_report(campaigns, rows, account.currency, from_app)
     return _remember(
         str(user.id),

@@ -31,12 +31,15 @@ import { IteratePanel } from "./iterate-panel";
 import { PolicyBadge } from "./policy-badge";
 import { MetricsLine, ResultsPanel } from "./results-panel";
 import { VideosPanel } from "./videos-panel";
+import { TabBar } from "@/components/ui/tab-bar";
 
 const POLL_MS = 2500;
 const URL_REFRESH_MS = 8 * 60 * 1000; // las URLs firmadas duran 10 min
 
 type Data = { batch: BatchRow; creatives: CreativeRow[]; results: ResultRow[]; job: AdJobRow | null };
 type PanelKind = "edit" | "results" | "iterate";
+
+type BatchStep = "ads" | "videos" | "publish" | "results";
 
 export function BatchView({ batchId }: { batchId: string }) {
   const t = useTranslations("ads.batch");
@@ -46,6 +49,7 @@ export function BatchView({ batchId }: { batchId: string }) {
   const tan = useTranslations("ads.angleNames");
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
+  const [chosenStep, setChosenStep] = useState<BatchStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -166,6 +170,11 @@ export function BatchView({ batchId }: { batchId: string }) {
   const pending = live.filter((c) => c.status === "planned" || c.status === "error");
   const withoutPhoto = rendered.filter((c) => !c.base_image_path);
   const working = isActive(job) || batch.status === "planning" || batch.status === "rendering";
+  // Recorrido del lote: 1 anuncios (revisar textos y componer) → 2 videos → 3 publicar → 4 resultados.
+  const imagesDone = rendered.length > 0 && pending.length === 0;
+  const published = ["done", "partial"].includes(batch.meta?.status ?? "") || batch.drive?.status === "done";
+  const step: BatchStep = chosenStep ?? (!imagesDone ? "ads" : published ? "results" : "publish");
+  const setStep = (next: BatchStep) => setChosenStep(next);
   const refresh = () => setNonce((n) => n + 1);
 
   const run = async (action: () => Promise<unknown>) => {
@@ -235,6 +244,22 @@ export function BatchView({ batchId }: { batchId: string }) {
 
       {live.length > 0 && (
         <>
+          <TabBar
+            id="batch"
+            label={t("steps.label")}
+            active={step}
+            onChange={setStep}
+            items={[
+              { key: "ads", label: t("steps.ads"), step: 1, done: imagesDone },
+              { key: "videos", label: t("steps.videos"), step: 2 },
+              { key: "publish", label: t("steps.publish"), step: 3, done: published },
+              { key: "results", label: t("steps.results"), step: 4 },
+            ]}
+          />
+          <p className="text-sm text-muted-foreground">{t(`steps.hint.${step}`)}</p>
+          <div role="tabpanel" id="batch-panel" aria-labelledby={`batch-tab-${step}`} className="flex flex-col gap-6">
+          {step === "ads" && (
+            <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-primary/5 p-4">
             <div className="text-sm">
               <p className="font-medium">{t("summary", { drafts: groups.length, rendered: rendered.length, total: live.length })}</p>
@@ -244,10 +269,6 @@ export function BatchView({ batchId }: { batchId: string }) {
               <Button onClick={() => run(() => api.adsRender(batchId))} disabled={busy || working || pending.length === 0}>
                 <Wand2 aria-hidden />
                 {t("render", { count: pending.length })}
-              </Button>
-              <Button variant="outline" onClick={exportBatch} disabled={busy || working || rendered.length === 0}>
-                <Download aria-hidden />
-                {t("export")}
               </Button>
               {photosOn && withoutPhoto.length > 0 && (
                 <Button
@@ -270,17 +291,6 @@ export function BatchView({ batchId }: { batchId: string }) {
               />
             </div>
           </div>
-          {exported && (
-            <div className="flex flex-wrap items-center gap-4 rounded-lg border p-3 text-sm" aria-live="polite">
-              <span>{t("exportReady", { count: exported.images })}</span>
-              <a href={exported.zip_url} download={exported.zip_name} className="text-primary underline underline-offset-2">
-                {t("downloadZip")}
-              </a>
-              <a href={exported.csv_url} download className="text-primary underline underline-offset-2">
-                {t("downloadCsv")}
-              </a>
-            </div>
-          )}
           {batch.parent_batch_id && (
             <p className="text-sm text-muted-foreground">
               {t("duplicatedFrom")}{" "}
@@ -289,10 +299,6 @@ export function BatchView({ batchId }: { batchId: string }) {
               </Link>
             </p>
           )}
-          {rendered.length > 0 && <AdsDrive batchId={batchId} refreshKey={renderedKey} />}
-          {batch.status !== "planning" && <VideosPanel batch={batch} />}
-          {rendered.length > 0 && <MetaPanel batchId={batchId} market={batch.market} refreshKey={renderedKey} />}
-          {rendered.length > 0 && <ImportPanel onImported={refresh} />}
           {working && batch.status !== "planning" && (
             <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
               <span className="size-3 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />
@@ -320,6 +326,61 @@ export function BatchView({ batchId }: { batchId: string }) {
                 onDiscard={() => run(() => Promise.all(g.items.map((c) => api.adsDiscard(c.id))))}
                 onRender={() => run(() => api.adsRender(batchId, g.items.filter((c) => c.status !== "rendered").map((c) => c.id)))}
               />
+            ))}
+          </div>
+          {imagesDone && (
+            <div>
+              <Button variant="outline" onClick={() => setStep("publish")}>
+                {t("steps.next")}
+              </Button>
+            </div>
+          )}
+            </>
+          )}
+          {step === "videos" && (batch.status !== "planning" ? <VideosPanel batch={batch} /> : null)}
+          {step === "publish" &&
+            (rendered.length === 0 ? (
+              <p className="rounded-xl border p-4 text-sm text-muted-foreground">{t("steps.needImages")}</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="font-medium">{t("steps.downloadTitle")}</p>
+                    <p className="text-muted-foreground">{t("steps.downloadHint")}</p>
+                  </div>
+                  <Button variant="outline" onClick={exportBatch} disabled={busy || working}>
+                    <Download aria-hidden />
+                    {t("export")}
+                  </Button>
+                </div>
+                {exported && (
+                  <div className="flex flex-wrap items-center gap-4 rounded-lg border p-3 text-sm" aria-live="polite">
+                    <span>{t("exportReady", { count: exported.images })}</span>
+                    <a href={exported.zip_url} download={exported.zip_name} className="text-primary underline underline-offset-2">
+                      {t("downloadZip")}
+                    </a>
+                    <a href={exported.csv_url} download className="text-primary underline underline-offset-2">
+                      {t("downloadCsv")}
+                    </a>
+                  </div>
+                )}
+                <MetaPanel batchId={batchId} market={batch.market} refreshKey={renderedKey} urls={urls} />
+                <AdsDrive batchId={batchId} refreshKey={renderedKey} />
+              </>
+            ))}
+          {step === "results" &&
+            (rendered.length === 0 ? (
+              <p className="rounded-xl border p-4 text-sm text-muted-foreground">{t("steps.needImages")}</p>
+            ) : (
+              <>
+                <ImportPanel onImported={refresh} />
+                <p className="text-sm text-muted-foreground">
+                  {t("steps.resultsHint")}{" "}
+                  <Link href="/results?tab=learning" className="text-primary underline underline-offset-2">
+                    {t("steps.resultsLink")}
+                  </Link>
+                </p>
+              </>
             ))}
           </div>
         </>

@@ -1,8 +1,9 @@
 "use client";
 
+import { PreviewThumb } from "@/components/ui/image-preview";
 import { Download, Images } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorBox } from "@/components/wizard/step-nav";
 import { ApiError, api } from "@/lib/api";
@@ -18,6 +19,18 @@ export function MockupsPanel({ productId }: { productId: string }) {
   const [urls, setUrls] = useState<Record<string, string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Lo ya creado se muestra al abrir la pestaña (sin redibujar nada).
+  useEffect(() => {
+    let alive = true;
+    api
+      .savedMockups(productId)
+      .then((r) => alive && Object.keys(r.urls).length > 0 && setUrls((now) => now ?? r.urls))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [productId]);
 
   const make = async () => {
     setBusy(true);
@@ -48,10 +61,14 @@ export function MockupsPanel({ productId }: { productId: string }) {
       {error && <ErrorBox message={error} />}
       {urls && (
         <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {KINDS.map((kind) => (
+          {KINDS.filter((kind) => urls[kind]).map((kind, index, shown) => (
             <li key={kind} className="flex flex-col gap-2 rounded-[16px] bg-white/5 p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage, cambia cada vez */}
-              <img src={urls[kind]} alt={t(`kinds.${kind}`)} className="aspect-square w-full object-contain" />
+              <PreviewThumb
+                items={shown.map((k) => ({ src: urls[k]!, alt: t(`kinds.${k}`), download: `mockup-${k}.png` }))}
+                index={index}
+                imgClassName="aspect-square object-contain"
+                checkered
+              />
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium">{t(`kinds.${kind}`)}</span>
                 <a

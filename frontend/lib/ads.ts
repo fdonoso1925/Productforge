@@ -217,7 +217,12 @@ export type MetaBatch = {
   daily_budget: number | null;
   /** cbo = presupuesto en la campaña (Meta lo mueve al ángulo que vende); abo = por conjunto. */
   budget_mode: BudgetMode | null;
+  link_url: string | null;
+  countries: string[];
   adsets: number;
+  /** «3x1x5» = CBO de 3 campañas; nulo = una campaña. */
+  structure: string | null;
+  campaigns: number;
   campaign_id: string | null;
   synced_at: string | null;
   active_ads: number;
@@ -227,11 +232,42 @@ export type MetaBatch = {
 export type BudgetMode = "cbo" | "abo";
 export const BUDGET_MODES: BudgetMode[] = ["cbo", "abo"]; // el primero es el recomendado
 
+/** Una pieza: un mensaje de imagen (todos sus formatos juntos) o un video. */
+export type MetaPlanItem = {
+  id: string;
+  kind: "image" | "video";
+  name: string;
+  angle: string;
+  ratios: string[];
+  /** Creativo cuya imagen sirve de miniatura (solo imágenes). */
+  thumb_id: string | null;
+  /** upload = se sube ahora · uploaded = ya está en Meta · skipped = no se sube (ver reason). */
+  action: "upload" | "uploaded" | "skipped";
+  reason: "red" | "not_rendered" | "not_ready" | "reserve" | null;
+  /** 1..3 en la estructura CBO 3-1-5. */
+  campaign: number | null;
+  /** Anuncios que genera (en ABO, uno por formato). */
+  ads: number;
+};
+export type MetaPlan = {
+  /** split = CBO 3 campañas × 1 conjunto × 5 anuncios · angles = una campaña, un conjunto por ángulo. */
+  structure: "split" | "angles";
+  campaigns: number;
+  target: number;
+  items: MetaPlanItem[];
+  upload: number;
+  uploaded: number;
+  skipped: number;
+  angles: string[];
+};
+
 export type MetaPublishInput = {
   link_url: string;
   objective: "traffic" | "sales";
   daily_budget: number;
   budget_mode: BudgetMode;
+  /** Crear una campaña nueva aunque el lote ya tenga una (la anterior queda en Meta). */
+  new_campaign?: boolean;
   countries: string[];
 };
 

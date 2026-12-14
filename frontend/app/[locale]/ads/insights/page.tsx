@@ -1,8 +1,7 @@
-import { setRequestLocale } from "next-intl/server";
-import { InsightsView } from "@/components/ads/insights-view";
+import { redirect } from "@/i18n/navigation";
 
-export default async function AdInsightsPage({ params }: PageProps<"/[locale]/ads/insights">) {
+// Esta pantalla vive ahora en «Resultados» (una pestaña): se conserva el enlace viejo.
+export default async function Page({ params }: PageProps<"/[locale]/ads/insights">) {
   const { locale } = await params;
-  setRequestLocale(locale);
-  return <InsightsView />;
+  redirect({ href: "/results?tab=learning", locale });
 }

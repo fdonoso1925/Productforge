@@ -1,8 +1,7 @@
-import { setRequestLocale } from "next-intl/server";
-import { DashboardView } from "@/components/ads/dashboard-view";
+import { redirect } from "@/i18n/navigation";
 
-export default async function AdDashboardPage({ params }: PageProps<"/[locale]/ads/dashboard">) {
+// Esta pantalla vive ahora en «Resultados» (una pestaña): se conserva el enlace viejo.
+export default async function Page({ params }: PageProps<"/[locale]/ads/dashboard">) {
   const { locale } = await params;
-  setRequestLocale(locale);
-  return <DashboardView />;
+  redirect({ href: "/results?tab=profit", locale });
 }

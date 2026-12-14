@@ -10,10 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Link } from "@/i18n/navigation";
 import { dateRange, EMPTY_FILTERS, type HistoryFilters, hasFilters, sanitizeSearch } from "@/lib/filters";
-import { Cover } from "@/components/library/cover";
+import { CardImagesProvider, ProductCover } from "@/components/library/product-cover";
 import { FORMAT_ICONS } from "@/lib/formats";
 import { createClient } from "@/lib/supabase/client";
 import { FORMATS, type HistoryRow } from "@/lib/types";
+import { useTemplateNames } from "@/lib/template-names";
 
 const PAGE_SIZE = 20;
 const COLUMNS = "id, title, niche, market, main_format, template_id, status, parent_product_id, created_at";
@@ -162,11 +163,13 @@ export function HistoryView() {
               </Link>
             </div>
           ) : (
-            <ul className="flex flex-col gap-3">
-              {ready.rows.map((row) => (
-                <ProductItem key={row.id} row={row} />
-              ))}
-            </ul>
+            <CardImagesProvider ids={ready.rows.map((row) => row.id)}>
+              <ul className="flex flex-col gap-3">
+                {ready.rows.map((row) => (
+                  <ProductItem key={row.id} row={row} />
+                ))}
+              </ul>
+            </CardImagesProvider>
           )}
           {ready.rows.length < ready.count && (
             <Button variant="outline" className="self-center" onClick={() => setLimit((n) => n + PAGE_SIZE)}>
@@ -180,6 +183,7 @@ export function HistoryView() {
 }
 
 function ProductItem({ row }: { row: HistoryRow }) {
+  const templateName = useTemplateNames();
   const t = useTranslations("history");
   const tf = useTranslations("formats");
   const tm = useTranslations("markets");
@@ -194,7 +198,7 @@ function ProductItem({ row }: { row: HistoryRow }) {
         href={`/products/${row.id}`}
         className="glass flex min-w-0 items-center gap-4 rounded-[18px] p-3 transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-[0_0_28px_rgb(245_199_107/0.14)]"
       >
-        <Cover seed={row.id} title={row.title ?? row.niche} size="sm" className="w-14 shrink-0 rounded-[10px] p-0 [&>span]:hidden" />
+        <ProductCover seed={row.id} title={row.title ?? row.niche} size="sm" className="w-14 shrink-0 rounded-[10px] p-0 [&>span]:hidden" />
         <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <span className="flex min-w-0 flex-col gap-1">
           <span className="truncate text-[15px] font-semibold">{row.title ?? row.niche}</span>
@@ -204,7 +208,7 @@ function ProductItem({ row }: { row: HistoryRow }) {
               <Icon className="size-3.5" aria-hidden />
               {tf(`${row.main_format}.name`)}
             </span>
-            <span>{row.template_id}</span>
+            <span>{templateName(row.template_id)}</span>
             <span>{date}</span>
             {row.parent_product_id && (
               <span className="flex items-center gap-1">
