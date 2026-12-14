@@ -106,7 +106,7 @@ export function ReferencePanel({
           )}
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" variant="outline" size="sm" onClick={analyze} disabled={!canAnalyze || pending}>
-              {pending ? t("analyzing") : pasting ? t("analyzeText") : t("analyze")}
+              {pending ? t("analyzing") : `${pasting ? t("analyzeText") : t("analyze")} · IA`}
             </Button>
             <button
               type="button"

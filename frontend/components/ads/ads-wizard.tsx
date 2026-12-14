@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { DraftGate, DraftNotice, useDraft } from "@/components/wizard/draft";
+import { once } from "@/lib/workflow";
 import { ErrorBox, Loading, StepNav } from "@/components/wizard/step-nav";
 import { Link, useRouter } from "@/i18n/navigation";
 import {
@@ -63,45 +65,77 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function AdsWizard({
-  products,
-  initialProductId,
-  defaultMarket,
-}: {
+type Props = {
   products: ProductOption[];
   initialProductId?: string;
   defaultMarket: Market;
+  draftKey: string;
+};
+type AdsDraft = {
+  step: number;
+  source: "product" | "manual";
+  productId: string;
+  manual: AdBrief;
+  bonusText: string;
+  price: PriceInput;
+  urgency: string;
+  avatars: { key: string; list: Avatar[] } | null;
+  chosen: string[];
+  angles: { key: string; available: AngleInfo[]; suggestions: AngleSuggestion[]; winners: string[] } | null;
+  picks: AnglePick[];
+  ratios: Ratio[];
+  templateId: string | null;
+};
+
+export function AdsWizard(props: Props) {
+  return <DraftGate><AdDraft {...props} /></DraftGate>;
+}
+
+function AdDraft(props: Props) {
+  const { draftKey, products, initialProductId } = props;
+  const draft = useDraft<AdsDraft>(draftKey);
+  const saved = draft.initial;
+  const valid = saved?.manual && saved.price && Array.isArray(saved.ratios)
+    && (saved.source === "manual" || products.some(p => p.id === saved.productId)) ? saved : null;
+  const [resume, setResume] = useState(false);
+  // Un enlace directo siempre abre el paquete pedido. Recuperar otro es una decisión explícita.
+  const conflict = valid && initialProductId && !resume &&
+    (valid.source !== "product" || valid.productId !== initialProductId);
+  return (
+    <AdsForm {...props} key={String(resume)} draft={draft} old={conflict ? null : valid}
+      onRecover={conflict ? () => setResume(true) : undefined} />
+  );
+}
+
+function AdsForm({ products, initialProductId, defaultMarket, draftKey, draft, old, onRecover }: Props & {
+  draft: ReturnType<typeof useDraft<AdsDraft>>;
+  old: AdsDraft | null;
+  onRecover?: () => void;
 }) {
+  const tw = useTranslations("workflow");
   const t = useTranslations("ads.wizard");
   const tc = useTranslations("common");
   const router = useRouter();
   const startsWithProduct = products.some((p) => p.id === initialProductId);
 
-  const [step, setStep] = useState(0);
-  const [source, setSource] = useState<"product" | "manual">(
-    startsWithProduct || (products.length > 0 && !initialProductId) ? "product" : "manual",
+  const [step, setStep] = useState(old?.step ?? 0);
+  const [source, setSource] = useState<AdsDraft["source"]>(
+    old?.source ?? (startsWithProduct || (products.length > 0 && !initialProductId) ? "product" : "manual"),
   );
-  const [productId, setProductId] = useState(startsWithProduct ? (initialProductId as string) : (products[0]?.id ?? ""));
-  const [manual, setManual] = useState<AdBrief>(emptyManual(defaultMarket));
-  const [bonusText, setBonusText] = useState("");
-  // La moneda arranca según el mercado del producto elegido (reales para pt-BR) o el del brief manual.
+  const [productId, setProductId] = useState(old?.productId ?? initialProductId ?? products[0]?.id ?? "");
+  const [manual, setManual] = useState<AdBrief>(old?.manual ?? emptyManual(defaultMarket));
+  const [bonusText, setBonusText] = useState(old?.bonusText ?? "");
   const [price, setPrice] = useState<PriceInput>(() =>
-    emptyPrice(products.find((p) => p.id === productId)?.market ?? defaultMarket),
+    old?.price ?? emptyPrice(products.find((p) => p.id === productId)?.market ?? defaultMarket),
   );
-  const [urgency, setUrgency] = useState("");
-
-  const [avatars, setAvatars] = useState<{ key: string; list: Avatar[] } | null>(null);
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [angles, setAngles] = useState<{
-    key: string;
-    available: AngleInfo[];
-    suggestions: AngleSuggestion[];
-    winners: string[];
-  } | null>(null);
-  const [picks, setPicks] = useState<AnglePick[]>([]);
-  const [ratios, setRatios] = useState<Ratio[]>(["4x5"]);
+  const [urgency, setUrgency] = useState(old?.urgency ?? "");
+  const [avatars, setAvatars] = useState<AdsDraft["avatars"]>(old?.avatars ?? null);
+  const [chosen, setChosen] = useState<string[]>(old?.chosen ?? []);
+  const [angles, setAngles] = useState<AdsDraft["angles"]>(old?.angles ?? null);
+  const [picks, setPicks] = useState<AnglePick[]>(old?.picks ?? []);
+  const [ratios, setRatios] = useState<Ratio[]>(old?.ratios ?? ["4x5"]);
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
-  const [templateId, setTemplateId] = useState<string | null>(null);
+  const [templateId, setTemplateId] = useState<string | null>(old?.templateId ?? null);
 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +149,15 @@ export function AdsWizard({
     return { brief: { ...manual, ...texts, real_urgency: urgency.trim(), bonuses: lines(bonusText) } };
   }, [source, productId, price, urgency, manual, bonusText]);
   const briefKey = JSON.stringify(body);
+  const angleKey = JSON.stringify([briefKey, chosen]);
+  const safeStep = step > 0 && avatars?.key !== briefKey ? 0
+    : step === 2 && angles?.key !== angleKey ? 1 : step;
+  const changed = old || step > 0 || productId !== (initialProductId ?? products[0]?.id ?? "")
+    || source !== (products.length ? "product" : "manual") || price.price || price.base
+    || price.currency !== emptyPrice(product?.market ?? defaultMarket).currency
+    || urgency || bonusText || JSON.stringify(manual) !== JSON.stringify(emptyManual(defaultMarket));
+  const snapshot: AdsDraft = { step: safeStep, source, productId, manual, bonusText, price, urgency,
+    avatars, chosen, angles, picks, ratios, templateId };
 
   useEffect(() => {
     void api.templates().then(setTemplates).catch(() => undefined);
@@ -135,7 +178,7 @@ export function AdsWizard({
     setPending(true);
     setError(null);
     try {
-      const result = await api.adsAvatars(body);
+      const result = await once(JSON.stringify([draftKey, "avatars", briefKey]), () => api.adsAvatars(body));
       setAvatars({ key: briefKey, list: result.avatars });
       setChosen(result.avatars.slice(0, 2).map((a) => a.name));
       setAngles(null);
@@ -152,8 +195,8 @@ export function AdsWizard({
     setPending(true);
     setError(null);
     try {
-      const result = await api.adsAngles({ ...body, avatars: list });
-      const key = `${briefKey}|${chosen.join(",")}`;
+      const result = await once(JSON.stringify([draftKey, "angles", body, list]), () => api.adsAngles({ ...body, avatars: list }));
+      const key = angleKey;
       setAngles({ key, available: result.available, suggestions: result.suggestions, winners: result.winners ?? [] });
       setPicks(result.suggestions.slice(0, LIMITS.maxPicks).map((s) => ({ angle_id: s.angle_id, avatar: s.avatar, count: 2 })));
     } catch (e) {
@@ -166,10 +209,20 @@ export function AdsWizard({
   const next = () => {
     if (step === 0) {
       go(1);
-      if (avatars?.key !== briefKey) void generateAvatars();
+      if (avatars?.key !== briefKey) {
+        setAvatars(null);
+        setChosen([]);
+        setAngles(null);
+        setPicks([]);
+        void generateAvatars();
+      }
     } else if (step === 1) {
       go(2);
-      if (angles?.key !== `${briefKey}|${chosen.join(",")}`) void proposeAngles();
+      if (angles?.key !== angleKey) {
+        setAngles(null);
+        setPicks([]);
+        void proposeAngles();
+      }
     }
   };
 
@@ -192,6 +245,7 @@ export function AdsWizard({
         ratios,
         template_id: effectiveTemplate,
       });
+      draft.clear();
       router.push(`/ads/${result.batch_id}`);
     } catch (e) {
       setError(message(e));
@@ -208,13 +262,20 @@ export function AdsWizard({
             {t("back")}
           </Link>
         </div>
+        {onRecover && !changed ? (
+          <button type="button" className="self-start text-sm underline" onClick={onRecover}>
+            {tw("otherDraft")}
+          </button>
+        ) : (
+          <DraftNotice draft={draft} value={changed ? snapshot : null} busy={pending} />
+        )}
         <ol className="grid grid-cols-3 gap-2" aria-label={t("title")}>
           {STEPS.map((name, i) => (
             <li key={name}>
               <button
                 type="button"
                 onClick={() => i < step && go(i)}
-                disabled={i > step}
+                disabled={pending || i > step}
                 aria-current={i === step ? "step" : undefined}
                 className={`w-full border-t-4 pt-2 text-left text-xs font-medium sm:text-sm ${
                   i <= step ? "border-primary text-foreground" : "border-muted text-muted-foreground"
@@ -227,7 +288,8 @@ export function AdsWizard({
         </ol>
       </header>
 
-      {error && <ErrorBox message={error} />}
+      {error && <ErrorBox message={error} retryLabel={tw("retry")}
+        onRetry={step === 1 && !avatars ? generateAvatars : step === 2 && !angles ? proposeAngles : undefined} />}
 
       {step === 0 && (
         <section className="flex flex-col gap-5">
@@ -311,7 +373,7 @@ export function AdsWizard({
           </div>
 
           <ProofsPanel productId={source === "product" ? productId : undefined} />
-          <StepNav onNext={next} nextDisabled={!briefOk} />
+          <StepNav onNext={next} nextLabel={avatars?.key === briefKey ? undefined : tw("audience")} nextDisabled={!briefOk} />
         </section>
       )}
 
@@ -332,6 +394,7 @@ export function AdsWizard({
                   <span className="flex items-center gap-2 font-medium">
                     <input
                       type="checkbox"
+                      disabled={pending}
                       checked={on}
                       onChange={() => setChosen((cur) => (on ? cur.filter((n) => n !== a.name) : [...cur, a.name]))}
                     />
@@ -351,14 +414,14 @@ export function AdsWizard({
           <div className="flex justify-end">
             <ConfirmButton
               size="default"
-              label={t("avatars.regenerate")}
+              label={`${t("avatars.regenerate")} · IA`}
               confirmLabel={t("confirmAi")}
               onConfirm={() => void generateAvatars()}
               disabled={pending}
               icon={<Sparkles aria-hidden />}
             />
           </div>
-          <StepNav onBack={() => go(0)} onNext={next} nextDisabled={chosen.length === 0 || !avatars} pending={pending} />
+          <StepNav onBack={() => go(0)} onNext={next} nextLabel={angles?.key === angleKey ? undefined : tw("angles")} nextDisabled={chosen.length === 0 || !avatars} pending={pending} />
         </section>
       )}
 
@@ -473,13 +536,13 @@ export function AdsWizard({
               {issue !== "none" && <p className="text-sm text-destructive">{t(`issues.${issue}`, { max: LIMITS.maxCreativesPerBatch })}</p>}
             </>
           )}
-          <div className="sticky bottom-0 flex justify-between gap-3 border-t bg-background/95 py-4 backdrop-blur">
+          <div className="sticky bottom-[84px] md:bottom-0 flex flex-wrap justify-between gap-3 border-t bg-background/95 py-4 backdrop-blur">
             <Button variant="outline" onClick={() => go(1)} disabled={pending}>
               {tc("back")}
             </Button>
             <ConfirmButton
               size="lg"
-              label={t("create")}
+              label={tw("batch")}
               confirmLabel={t("confirmAi")}
               onConfirm={() => void create()}
               disabled={!canCreate}

@@ -1,13 +1,14 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { CoverPicker } from "@/components/cover/cover-picker";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useRouter } from "@/i18n/navigation";
+import { once } from "@/lib/workflow";
 import { ApiError, api } from "@/lib/api";
 import { FORMAT_ICONS } from "@/lib/formats";
 import { outlineSchema } from "@/lib/schemas";
@@ -22,27 +23,23 @@ export function StepOutline({ state, update, nav }: StepProps) {
   const router = useRouter();
   const [error, setError] = useState<{ message: string; errors: string[] } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  // Opcional: al terminar el paquete, ofrecer crear los anuncios con distintos ángulos.
-  const [offerAds, setOfferAds] = useState(false);
-  // Opcional: al terminar el paquete, ofrecer crear su página de ventas.
-  const [offerPage, setOfferPage] = useState(false);
+  const tw = useTranslations("workflow");
+  const scope = nav.draftKey;
+  const { offerAds = false, offerPage = false } = state;
   const [attempt, setAttempt] = useState(0);
-  const requested = useRef<string | null>(null);
   const key = inputsKey(state);
   const current = state.built?.key === key ? state.built : null;
   const draft = current?.outline ?? null;
   const loading = !current && !error;
 
-  // Arma el outline (y crea el producto) cuando cambian las elecciones del wizard.
-  // El ref evita crear dos productos si React monta el efecto dos veces.
   useEffect(() => {
-    const request = `${key}|${attempt}`;
-    if (current || !state.problem || requested.current === request) return;
-    requested.current = request;
-    api
-      .buildOutline({
+    const problem = state.problem;
+    if (current || !problem) return;
+    let active = true;
+    once(JSON.stringify([scope, "outline", key, state.cover]), async () => {
+      const result = await api.buildOutline({
         niche: state.niche,
-        problem: state.problem,
+        problem,
         market: state.market,
         main_format: state.format,
         ...(state.extraFormats.length ? { extra_formats: state.extraFormats } : {}),
@@ -50,18 +47,22 @@ export function StepOutline({ state, update, nav }: StepProps) {
         cover_art: state.cover.art,
         cover_design: state.cover.design,
         ...(state.reference ? { reference: state.reference } : {}),
-      })
-      .then(
-        async ({ product_id, outline }) => {
-          // Un producto nuevo nace solo con el estilo: si ya había elegido una imagen, se aplica.
-          if (state.cover.image_id) {
-            await api.setCover(product_id, state.cover).catch(() => update({ cover: { ...state.cover, image_id: null } }));
-          }
-          update({ built: { key, productId: product_id, outline, dirty: false } });
-        },
-        (e) => setError(toError(e)),
-      );
-  }, [current, key, attempt, state.niche, state.problem, state.market, state.format, state.extraFormats, state.templateId, state.cover, state.reference, update]);
+      });
+      const coverFailed = state.cover.image_id
+        ? await api.setCover(result.product_id, state.cover).then(() => false, () => true)
+        : false;
+      return { ...result, coverFailed };
+    }).then(
+      ({ product_id, outline, coverFailed }) => {
+        update({
+          built: { key, productId: product_id, outline, dirty: false },
+          ...(coverFailed ? { cover: { ...state.cover, image_id: null } } : {}),
+        }, (s) => inputsKey(s) === key && s.built?.key !== key);
+      },
+      (e) => { if (active) setError(toError(e)); },
+    );
+    return () => { active = false; };
+  }, [scope, current, key, attempt, state.niche, state.problem, state.market, state.format, state.extraFormats, state.templateId, state.cover, state.reference, update]);
 
   const build = () => {
     setError(null);
@@ -98,6 +99,7 @@ export function StepOutline({ state, update, nav }: StepProps) {
 
   const submit = async () => {
     if (!draft || !current || !parsed?.success) return;
+    nav.setBusy(true);
     setSubmitting(true);
     setError(null);
     try {
@@ -106,10 +108,12 @@ export function StepOutline({ state, update, nav }: StepProps) {
         update({ built: { ...current, dirty: false } });
       }
       await api.generate(current.productId);
+      nav.clear();
       const offers = [offerAds ? "ads=1" : "", offerPage ? "page=1" : ""].filter(Boolean).join("&");
       router.push(`/products/${current.productId}${offers ? `?${offers}` : ""}`);
     } catch (e) {
       setError(toError(e));
+      nav.setBusy(false);
       setSubmitting(false);
     }
   };
@@ -124,7 +128,7 @@ export function StepOutline({ state, update, nav }: StepProps) {
       {loading && <Loading text={t("loading")} />}
       {error && (
         <div className="flex flex-col gap-2">
-          <ErrorBox message={error.message} onRetry={draft ? undefined : build} />
+          <ErrorBox message={error.message} onRetry={draft ? undefined : build} retryLabel={tw("retry")} />
           {error.errors.length > 0 && (
             <ul className="list-disc pl-6 text-sm text-destructive">
               {error.errors.map((e) => (
@@ -168,7 +172,7 @@ export function StepOutline({ state, update, nav }: StepProps) {
               type="checkbox"
               className="mt-0.5"
               checked={offerAds}
-              onChange={(e) => setOfferAds(e.target.checked)}
+              onChange={(e) => update({ offerAds: e.target.checked })}
               disabled={submitting}
             />
             <span className="flex flex-col gap-1">
@@ -181,7 +185,7 @@ export function StepOutline({ state, update, nav }: StepProps) {
               type="checkbox"
               className="mt-0.5"
               checked={offerPage}
-              onChange={(e) => setOfferPage(e.target.checked)}
+              onChange={(e) => update({ offerPage: e.target.checked })}
               disabled={submitting}
             />
             <span className="flex flex-col gap-1">
@@ -200,7 +204,7 @@ export function StepOutline({ state, update, nav }: StepProps) {
       <StepNav
         onBack={nav.back}
         onNext={submit}
-        nextLabel={t("generate")}
+        nextLabel={tw("generate")}
         nextDisabled={!draft || loading || !parsed?.success}
         pending={submitting}
       />

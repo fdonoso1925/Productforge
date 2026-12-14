@@ -26,21 +26,21 @@ export function StepNav({
       ) : (
         <span />
       )}
-      <Button size="lg" className="min-w-40 flex-1 sm:flex-none" onClick={onNext} disabled={nextDisabled || pending}>
+      <Button size="lg" className="h-auto min-h-11 min-w-0 flex-1 whitespace-normal py-2 text-center sm:flex-none" onClick={onNext} disabled={nextDisabled || pending}>
         {pending ? t("loading") : (nextLabel ?? t("next"))}
       </Button>
     </div>
   );
 }
 
-export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function ErrorBox({ message, onRetry, retryLabel }: { message: string; onRetry?: () => void; retryLabel?: string }) {
   const t = useTranslations("common");
   return (
     <div role="alert" className="flex items-center justify-between gap-4 rounded-[18px] border border-destructive/40 bg-destructive/10 p-4 text-sm">
       <span>{t("error", { message })}</span>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
-          {t("retry")}
+          {retryLabel ?? t("retry")}
         </Button>
       )}
     </div>

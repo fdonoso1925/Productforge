@@ -13,6 +13,7 @@ const MARKETS: Market[] = ["pt-BR", "es-LATAM"];
 
 export function StepNiche({ niches, state, update, nav }: StepProps & { niches: Niche[] }) {
   const t = useTranslations("wizard.niche");
+  const tw = useTranslations("workflow");
   const tm = useTranslations("markets");
   const suggestions = niches.filter((n) => n.market === state.market);
   const valid = nicheSchema.safeParse(state.niche).success;
@@ -33,7 +34,7 @@ export function StepNiche({ niches, state, update, nav }: StepProps & { niches: 
               key={m}
               type="button"
               aria-pressed={state.market === m}
-              onClick={() => set({ market: m, niche: "", reference: null })}
+              onClick={() => state.market !== m && set({ market: m, niche: "", reference: null })}
               className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${
                 state.market === m ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
               }`}
@@ -52,7 +53,7 @@ export function StepNiche({ niches, state, update, nav }: StepProps & { niches: 
               key={n.id}
               type="button"
               aria-pressed={state.niche === n.name}
-              onClick={() => set({ niche: n.name })}
+              onClick={() => n.name !== state.niche && set({ niche: n.name })}
               className={`rounded-lg border px-3 py-2 text-sm transition-colors ${
                 state.niche === n.name ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted"
               }`}
@@ -85,7 +86,7 @@ export function StepNiche({ niches, state, update, nav }: StepProps & { niches: 
         }
       />
 
-      <StepNav onNext={nav.next} nextDisabled={!valid} />
+      <StepNav nextLabel={state.problems ? undefined : tw("propose")} onNext={nav.next} nextDisabled={!valid} />
     </section>
   );
 }

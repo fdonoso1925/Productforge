@@ -1,4 +1,28 @@
 {
+  "workflow": {
+    "otherDraft": "Recuperar el borrador de otra selección",
+    "failed": "No se pudieron cargar los datos. Recarga la página.",
+    "unavailable": "Este paquete no está disponible para anuncios. Revisa su estado en el historial.",
+    "previous": "Anterior",
+    "following": "Siguiente",
+    "page": "Página {page} de {pages}",
+    "pieces": "{done} de {total} piezas procesadas",
+    "open": "Abrir",
+    "review": "Revisar error",
+    "track": "Ver avance",
+    "saved": "Borrador en este navegador",
+    "restore": "Borrador recuperado",
+    "discard": "Descartar",
+    "confirm": "¿Descartar este borrador?",
+    "storage": "No se pudo guardar el borrador local.",
+    "propose": "Proponer problemas con IA",
+    "outline": "Crear estructura con IA",
+    "generate": "Generar paquete con IA",
+    "audience": "Proponer públicos con IA",
+    "angles": "Proponer ángulos con IA",
+    "batch": "Crear lote con IA",
+    "retry": "Reintentar con IA"
+  },
   "app": {
     "name": "Productos Aurora",
     "tagline": "Productos digitales low ticket que resuelven un problema puntual."
