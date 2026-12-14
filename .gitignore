@@ -1,4 +1,5 @@
 # Secretos
+hotmart_credentials_*.txt
 .env
 .env.*
 !.env.example

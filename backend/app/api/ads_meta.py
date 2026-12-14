@@ -117,13 +117,20 @@ class MetaBatchOut(BaseModel):
     campaigns: int = 0
     campaign_id: str | None = None
     synced_at: str | None = None
+    video_totals: dict[str, float] | None = None
     active_ads: int = 0  # anuncios que alguien ya activó en Ads Manager
     error: str | None = None
 
 
 def batch_meta_out(state: dict, *, publishing: bool) -> MetaBatchOut:
     statuses = state.get("statuses") or {}
+    daily = state.get("video_daily") or {}
+    totals = {
+        field: round(sum(row[field] for days in daily.values() for row in days.values()), 2)
+        for field in ("impressions", "clicks", "spend", "purchases", "revenue")
+    }
     return MetaBatchOut(
+        video_totals=totals if daily else None,
         status="publishing" if publishing else state.get("status", "none"),
         total=state.get("total", 0),
         uploaded=state.get("uploaded", 0),
@@ -172,18 +179,19 @@ SETTING_LABELS = {
 }
 
 
-async def campaign_alive(meta, campaign_id: str | list[str]) -> bool:
-    """¿Las campañas del lote siguen en Meta (ninguna borrada ni archivada)? Si falta una, la
-    estructura ya no está completa y se empieza otra. Si Meta no responde, se asume que sí:
-    mejor pedir confirmación que crear campañas duplicadas."""
-    for cid in [campaign_id] if isinstance(campaign_id, str) else campaign_id:
+async def campaign_status(meta, ids: list[str]) -> str:
+    statuses = []
+    for cid in ids:
         try:
-            status_ = await meta.object_status(cid) if meta else "UNKNOWN"
+            value = await meta.object_status(cid) if meta else None
         except MetaError:
-            continue
-        if status_ is None or status_ in GONE_STATUSES:
-            return False
-    return True
+            value = None
+        if not value or value == "UNKNOWN":
+            return "unknown"
+        statuses.append(value in GONE_STATUSES)
+    if all(statuses):
+        return "gone"
+    return "partial" if any(statuses) else "live"
 
 
 def changed_settings(previous: dict, body: "MetaPublishIn") -> list[str]:
@@ -201,23 +209,6 @@ def changed_settings(previous: dict, body: "MetaPublishIn") -> list[str]:
     if previous.get("budget_mode") and previous["budget_mode"] != body.budget_mode:
         changed.append("budget_mode")
     return [SETTING_LABELS[k] for k in changed]
-
-
-async def reset_meta(services, batch: dict, creatives: list[dict], videos: list[dict]) -> None:
-    """Olvida la campaña anterior para crear otra: se conservan las imágenes y videos ya subidos
-    a la cuenta (hash / id, se reutilizan) pero no los creativos ni los anuncios."""
-    await services.ad_batches.update(batch["id"], meta={})
-    for c in creatives:
-        ids = c.get("meta") or {}
-        if ids:
-            keep = {k: v for k, v in ids.items() if k == "image_hash"}
-            await services.ad_creatives.update(c["id"], meta=keep)
-    video_repo = getattr(services, "ad_videos", None)
-    for v in videos:
-        ids = v.get("meta") or {}
-        if ids and video_repo:
-            keep = {k: v_ for k, v_ in ids.items() if k in ("thumbnail_hash", "video_id")}
-            await video_repo.update(v["id"], meta=keep)
 
 
 class PlanItem(BaseModel):
@@ -334,14 +325,21 @@ async def batch_to_meta(
         if await services.jobs.active_for_batch(batch_id, kind=kind):
             raise HTTPException(status.HTTP_409_CONFLICT, "ya hay una operación con Meta en curso")
     previous = batch.get("meta") or {}
+    payload = body.model_dump(exclude={"new_campaign"})
     if previous.get("campaign_id"):
-        # Una campaña borrada o archivada en Ads Manager ya no sirve: se empieza otra. Lo mismo
-        # si el usuario pide una nueva. Si sigue viva, se completa lo que falte con los mismos
-        # ajustes; cambiarlos exige una campaña nueva (lo creado en Meta no se edita desde aquí).
         meta = await resolve_meta(services, user.id)
-        alive = await campaign_alive(meta, campaign_ids(previous))
-        if body.new_campaign or not alive:
-            await reset_meta(services, batch, creatives, videos)
+        status_ = await campaign_status(meta, campaign_ids(previous))
+        if body.new_campaign or status_ == "gone":
+            payload["replace_campaign_id"] = previous["campaign_id"]
+        elif status_ in ("unknown", "partial"):
+            raise HTTPException(
+                409,
+                {
+                    "message": "Verifica las campañas anteriores antes de reemplazarlas.",
+                    "code": "campaign_confirmation_required",
+                    "errors": [status_],
+                },
+            )
         elif changed := changed_settings(previous, body):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
@@ -355,7 +353,7 @@ async def batch_to_meta(
         user_id=user.id,
         batch_id=batch_id,
         kind="ad_meta_publish",
-        payload=body.model_dump(exclude={"new_campaign"}),
+        payload=payload,
     )
     return JobOut(job_id=UUID(job["id"]))
 

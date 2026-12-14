@@ -226,6 +226,13 @@ export type MetaBatch = {
   campaign_id: string | null;
   synced_at: string | null;
   active_ads: number;
+  video_totals?: {
+    impressions: number;
+    clicks: number;
+    spend: number;
+    purchases: number;
+    revenue: number;
+  } | null;
   error: string | null;
 };
 

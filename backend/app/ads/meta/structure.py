@@ -12,6 +12,8 @@ reintentar complete lo que falta sin mover anuncios de campaña.
 
 from dataclasses import dataclass, field
 
+from app.ads.meta.client import ZERO_DECIMAL, MetaError, minor_units
+
 STRUCTURE = "3x1x5"
 CAMPAIGNS = 3
 ADS_PER_CAMPAIGN = 5
@@ -142,6 +144,11 @@ def assign(pieces: list[Piece]) -> list[list[str]]:
     return [[p.key for p in c] for c in campaigns if c]
 
 
-def campaign_budget(total: float, campaigns: int) -> float:
-    """El presupuesto diario es el total del día: cada campaña recibe una parte igual."""
-    return round(total / max(campaigns, 1), 2)
+def split_budget(total: float, count: int, currency: str) -> list[float]:
+    """Distribuye unidades enteras para conservar el presupuesto exacto."""
+    scale = 1 if currency.upper() in ZERO_DECIMAL else 100
+    units = minor_units(total, currency)
+    if units / scale != total or units < count:
+        raise MetaError("Presupuesto insuficiente o con demasiados decimales para la moneda.")
+    share, remainder = divmod(units, count)
+    return [(share + (i < remainder)) / scale for i in range(count)]

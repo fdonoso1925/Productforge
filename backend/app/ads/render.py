@@ -22,7 +22,7 @@ from app.ads.schemas import ImageCopy, Ratio
 from app.content.schemas import Market
 from app.generators.cover_image import contrast, hex_rgb, luminance
 from app.generators.mockups import mockup_info
-from app.generators.render import html_to_pdf, pdf_page_to_png
+from app.generators.render import html_to_pdf, pdf_document, pdf_page_to_png
 from app.templates_engine.fonts import font_path
 from app.templates_engine.model import Template
 
@@ -297,14 +297,12 @@ def mock_size(
 
 def content_outside_safe_zone(pdf: bytes, spec: RatioSpec) -> list[str]:
     """Textos e imágenes que caen fuera de la zona segura (medido en el PDF, no estimado)."""
-    import pypdfium2 as pdfium
     import pypdfium2.raw as pdfium_c
 
     pad = spec.pad
     left, right = pad["side"] - SAFE_TOLERANCE_PX, spec.width - pad["side"] + SAFE_TOLERANCE_PX
     top, bottom = pad["top"] - SAFE_TOLERANCE_PX, spec.height - pad["bottom"] + SAFE_TOLERANCE_PX
-    document = pdfium.PdfDocument(pdf)
-    try:
+    with pdf_document(pdf) as document:
         page = document[0]
         height_pt = page.get_height()
         boxes: list[tuple[str, tuple[float, float, float, float]]] = []
@@ -324,8 +322,6 @@ def content_outside_safe_zone(pdf: bytes, spec: RatioSpec) -> list[str]:
             if x0 < left or x1 > right or y0 < top or y1 > bottom:
                 out.append(f"{kind} ({x0:.0f},{y0:.0f})-({x1:.0f},{y1:.0f})")
         return out
-    finally:
-        document.close()
 
 
 # ───────────────────────────── compositor ─────────────────────────────

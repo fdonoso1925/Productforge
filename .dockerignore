@@ -1,5 +1,6 @@
 **/.venv
 **/.env
+**/hotmart_credentials_*.txt
 **/__pycache__
 **/.pytest_cache
 **/.ruff_cache

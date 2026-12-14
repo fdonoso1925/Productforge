@@ -4,6 +4,7 @@ from io import BytesIO
 from typing import Annotated, Literal
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -601,8 +602,12 @@ async def set_card_image(
     source = f"{user.id}/{product_id}/hotmart/imagen-{body.variant}.jpg"
     try:
         data = await services.storage.download(source)
-    except Exception:
+    except (FileNotFoundError, KeyError):
         raise unprocessable("primero crea la imagen para Hotmart") from None
+    except httpx.HTTPError as exc:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+            raise unprocessable("primero crea la imagen para Hotmart") from None
+        raise HTTPException(503, "No se pudo descargar la imagen. Vuelve a intentarlo.") from exc
     path = card_path(user.id, product_id)
     await services.storage.upload(path, data, "image/jpeg")
     return CardImageOut(url=await services.storage.signed_url(path, CARD_URL_SECONDS))

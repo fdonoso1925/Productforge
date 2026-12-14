@@ -359,3 +359,36 @@ def test_lines_of_text_never_overlap_whatever_the_wrapping(
     c = copy(headline=headline, note=headline, subheadline="Registra cada pedido sin otra app")
     pdf, _ = compose(template, ratio, copy=c)
     assert overlapping(text_boxes(pdf)) == [], (template, ratio, headline)
+
+
+def test_pdfium_access_is_serialized_across_threads(monkeypatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from app.generators.render import pdf_document, pdf_page_count
+
+    started, opened = Event(), Event()
+
+    class Document:
+        def __init__(self, data):
+            if data == b"second":
+                opened.set()
+
+        def __len__(self):
+            return 1
+
+        def close(self):
+            pass
+
+    def count():
+        started.set()
+        return pdf_page_count(b"second")
+
+    monkeypatch.setattr(pdfium, "PdfDocument", Document)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with pdf_document(b"first"):
+            pending = pool.submit(count)
+            assert started.wait(5)
+            assert not opened.wait(0.1)
+        assert pending.result(timeout=5) == 1
+        assert opened.is_set()

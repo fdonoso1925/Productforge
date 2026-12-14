@@ -904,7 +904,9 @@
         "summary": "{mode} · {adsets} conjunto(s) de anúncios",
         "summarySplit": "CBO · {campaigns} campanha(s) × 1 conjunto · {total} anúncio(s)"
       },
+      "videoTotals": "Vídeos · 30 dias · {impressions} impressões · {clicks} cliques · {purchases} compras · Gasto {spend} {currency} · Receita {revenue} {currency}",
       "conflict": {
+        "verify": "Há campanhas que não puderam ser verificadas ou ainda estão vigentes. Confira no Meta antes de criar outro grupo. As anteriores podem continuar gerando gastos.",
         "text": "A campanha deste lote continua na Meta com outros ajustes ({changed}). Volte aos ajustes originais para completá-la ou crie uma campanha nova.",
         "newCampaign": "Criar campanha nova",
         "hint": "A campanha anterior fica na Meta como está."

@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -307,3 +308,23 @@ def test_a_bump_image_shows_the_bump_itself_not_the_main_cover(ctx, monkeypatch)
         .getpixel((5, 5))
     )
     assert sum(abs(a - b) for a, b in zip(corner, main_corner, strict=True)) > 40
+
+
+@pytest.mark.parametrize("code, expected", [(404, 422), (503, 503), (None, 503)])
+def test_card_download_distinguishes_missing_from_transient(ctx, monkeypatch, code, expected):
+    client, services, product = ctx
+    pid = product["id"]
+    card = f"{USER}/{pid}/card.jpg"
+    services.storage.objects[card] = b"original"
+
+    async def fail(self, path):
+        if code is None:
+            raise httpx.ReadTimeout("timeout")
+        httpx.Response(
+            code, request=httpx.Request("GET", "https://storage.test")
+        ).raise_for_status()
+
+    monkeypatch.setattr(MemoryStorage, "download", fail)
+    response = client.put(f"/products/{pid}/card-image", json={"variant": "clean"})
+    assert response.status_code == expected
+    assert services.storage.objects[card] == b"original"
