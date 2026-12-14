@@ -5,10 +5,11 @@
 .cta { align-self: flex-start; margin-top: 52px; }
 </style>
 <div class="bar"></div>
-<div class="blob"></div>
+{% if not bg_uri %}<div class="blob"></div>{% endif %}
 <div class="safe">
   {% if copy.kicker %}<div class="kicker">{{ copy.kicker }}</div>{% endif %}
   <div class="h">{{ copy.headline | hl }}</div>
   {% if copy.subheadline %}<div class="sub">{{ copy.subheadline }}</div>{% endif %}
+  {% include "product.html.j2" %}
   {% if copy.cta_text %}<div class="cta">{{ copy.cta_text }}</div>{% endif %}
 </div>

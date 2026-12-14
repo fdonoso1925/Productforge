@@ -20,7 +20,7 @@ Cada variação tem:
   - description: no máximo 30 caracteres.
   - cta: um de LEARN_MORE, SHOP_NOW, GET_OFFER, DOWNLOAD, SIGN_UP.
 - scene (obrigatório): a FOTO DE FUNDO do anúncio, em uma frase. Todos os anúncios levam foto de fundo, nunca uma cor lisa: escolha uma cena concreta, atraente e emocional que faça parar o scroll (uma pessoa numa situação reconhecível, um lugar, um espaço de trabalho ou da casa, natureza…). Sem texto, logos nem marcas visíveis. Em nichos sensíveis (saúde, dinheiro, dívidas, maternidade…) sem pessoas reconhecíveis: use lugares, objetos ou paisagens. Cada variação usa uma cena diferente.
-- stock_keywords (obrigatório): 2 ou 3 palavras-chave EM INGLÊS, substantivos concretos que rendam bons resultados num banco de fotos (por exemplo «home office», «sunrise mountain», «coffee desk»). A foto vai atrás do texto, então busque cenas com espaço livre.
+- stock_keywords (obrigatório): 2 ou 3 palavras-chave EM INGLÊS para buscar a foto num banco de stock. Cada uma é buscada SEPARADAMENTE, então cada uma deve descrever sozinha o mundo do nicho: 2 ou 3 palavras com um objeto ou lugar típico do nicho e seu contexto («sunday school classroom», «children craft supplies», «bible on wooden table»), nunca palavras soltas genéricas que servem para qualquer coisa («table», «window light», «coffee desk», «notebook»). A primeira é a mais importante. Nada de comida, bebidas, plantas nem decoração, a menos que sejam o tema do nicho. A foto vai atrás do texto: prefira cenas com espaço livre.
 - proof_id: o `id` da prova de `proofs` que você usar (depoimento ou dado real) ou null. Se `angle.needs` for `proof`, use só provas de `proofs` e cite-as exatamente.
 
 Uso dos campos de `image` conforme o template (os não citados ficam vazios):

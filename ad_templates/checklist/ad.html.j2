@@ -17,5 +17,6 @@ ul.l li { display: flex; align-items: center; margin-top: 26px; font-size: {{ fs
   <ul class="l">
     {% for item in copy.bullets %}<li><span class="mk {{ copy.mark }}"><i></i>{% if copy.mark == 'cross' %}<b></b>{% endif %}</span><span>{{ item }}</span></li>{% endfor %}
   </ul>
+  {% include "product.html.j2" %}
   {% if copy.cta_text %}<div class="cta">{{ copy.cta_text }}</div>{% endif %}
 </div>

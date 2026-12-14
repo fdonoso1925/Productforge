@@ -20,5 +20,6 @@
   <div class="h">{{ copy.headline | hl }}</div>
   {% if copy.bullets | length >= 1 %}<div class="card myth"><span class="ic cross"><i></i><b></b></span><span><span class="lbl">{{ labels.myth }}</span><span class="txt">{{ copy.bullets[0] }}</span></span></div>{% endif %}
   {% if copy.bullets | length >= 2 %}<div class="card truth"><span class="ic check"><i></i></span><span><span class="lbl">{{ labels.truth }}</span><span class="txt">{{ copy.bullets[1] }}</span></span></div>{% endif %}
+  {% include "product.html.j2" %}
   {% if copy.cta_text %}<div class="cta">{{ copy.cta_text }}</div>{% endif %}
 </div>

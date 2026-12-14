@@ -12,5 +12,6 @@
   <div class="steps">
     {% for item in copy.bullets %}<div class="step"><span class="num">{{ loop.index }}</span><span class="t">{{ item }}</span></div>{% endfor %}
   </div>
+  {% include "product.html.j2" %}
   {% if copy.cta_text %}<div class="cta">{{ copy.cta_text }}</div>{% endif %}
 </div>

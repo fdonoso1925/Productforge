@@ -107,6 +107,9 @@ class Services:
             videos=self.ad_videos,
             settings=self.settings,
             products=self.products,
+            items=self.items,
+            files=self.files,
+            review_visuals=self.settings.ad_visual_review,
         )
 
     def pipeline(self) -> PipelineDeps:
@@ -121,6 +124,7 @@ class Services:
             sync_target=self.drive,
             uploads=self.upload_queue,
             images=self.ad_images,
+            review_pieces=self.settings.package_quality_review,
         )
 
 
@@ -170,7 +174,9 @@ def build_services(settings: Settings) -> Services:
             AdImageCacheRepo(db),
             ProviderUsageRepo(db),
             storage,
-            curator=LLMPhotoCurator(ClaudeClient(settings.anthropic_api_key)),
+            curator=LLMPhotoCurator(
+                ClaudeClient(settings.anthropic_api_key), settings.claude_model_content
+            ),
         ),
         meta=MetaClient(
             access_token=settings.meta_access_token,

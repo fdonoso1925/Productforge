@@ -259,3 +259,29 @@ def sheet_window(
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), 22, fill=255)
     canvas.paste(win, (pad, pad), mask)
     return canvas
+
+
+# ─────────────────────────────── «lo que recibes» ───────────────────────────────
+
+
+def inside_mockup(fan: Image.Image, book_png: bytes, book_share: float = 0.62) -> bytes:
+    """El producto con su interior: las páginas reales abiertas en abanico y el libro (la
+    portada) delante, abajo a la izquierda. PNG con transparencia, recortado a lo dibujado.
+    `book_share`: alto del libro respecto del abanico (más alto = el libro manda, como en el
+    paquete completo, donde lo de atrás son bonus)."""
+    book = Image.open(BytesIO(book_png)).convert("RGBA")
+    box = book.getchannel("A").getbbox()
+    if box:
+        book = book.crop(box)
+    scale = fan.height * book_share / book.height
+    book = book.resize(
+        (round(book.width * scale), round(book.height * scale)), Image.Resampling.LANCZOS
+    )
+    height = max(fan.height, book.height)
+    canvas = Image.new("RGBA", (fan.width + book.width // 3, height), (0, 0, 0, 0))
+    canvas.alpha_composite(fan, (book.width // 3, height - fan.height))
+    canvas.alpha_composite(book, (0, height - book.height))
+    box = canvas.getchannel("A").getbbox()
+    out = BytesIO()
+    (canvas.crop(box) if box else canvas).save(out, "PNG", optimize=True)
+    return out.getvalue()

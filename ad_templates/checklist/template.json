@@ -4,5 +4,6 @@
   "description": "Lista de beneficios (✓) o de errores a evitar (✗).",
   "uses_image": false,
   "uses_mockup": false,
+  "shows_product": true,
   "scheme": "light"
 }

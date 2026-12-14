@@ -869,16 +869,82 @@ def test_cbo_plan_explains_the_reserve_and_the_old_cbo_campaigns_keep_their_stru
     assert {a["adset_id"] for a in meta.kinds("ad")} <= {f"adset-{a}" for a in ANGLES}
 
 
-def test_an_archived_split_campaign_starts_a_new_structure() -> None:
+def test_a_partly_archived_split_requires_confirmation() -> None:
     w, batch_id, meta = split_world(images=6, videos=0)
     publish(w, batch_id, budget_mode="cbo")
     w.run_worker()
     first = w.batches.rows[batch_id]["meta"]["campaigns"]
     meta.gone[first[1]["campaign_id"]] = "ARCHIVED"  # archivó una de las tres
-    assert publish(w, batch_id, budget_mode="cbo").status_code == 202
+    response = publish(w, batch_id, budget_mode="cbo")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "campaign_confirmation_required"
+    assert publish(w, batch_id, budget_mode="cbo", new_campaign=True).status_code == 202
+    assert w.batches.rows[batch_id]["meta"]["campaigns"] == first
     w.run_worker()
+    assert w.batches.rows[batch_id]["meta"]["history"][0]["state"]["campaigns"] == first
     state = w.batches.rows[batch_id]["meta"]
     assert state["status"] == "done" and len(meta.kinds("campaign")) == 6
     assert {c["campaign_id"] for c in state["campaigns"]}.isdisjoint(
         {c["campaign_id"] for c in first}
     )
+
+
+def test_unknown_campaign_never_resets_automatically() -> None:
+    w, batch_id, meta = meta_world()
+    publish(w, batch_id)
+    w.run_worker()
+    old = w.batches.rows[batch_id]["meta"]["campaign_id"]
+    meta.gone[old] = None
+    assert publish(w, batch_id).status_code == 409
+    assert w.batches.rows[batch_id]["meta"]["campaign_id"] == old
+
+
+@pytest.mark.parametrize("images", [0, 1])
+def test_video_sync_is_idempotent_and_separate_from_images(images) -> None:
+    w, batch_id, meta = split_world(images=images, videos=1)
+    assert publish(w, batch_id, budget_mode="cbo").status_code == 202
+    w.run_worker()
+    video = next(iter(w.videos.rows.values()))
+    row = {"ad_id": video["meta"]["ad_id"], "date_start": "2026-10-20", "spend": "5.45"}
+    meta.insight_rows = [row, row]
+    if images:
+        image = next(c for c in w.creatives.rows.values() if (c.get("meta") or {}).get("ad_id"))
+        meta.insight_rows.append({**row, "ad_id": image["meta"]["ad_id"], "spend": "8"})
+    for _ in range(2):
+        assert w.client.post(f"/ads/batches/{batch_id}/meta/sync").status_code == 202
+        w.run_worker()
+        state = w.client.get(f"/ads/batches/{batch_id}/meta").json()
+        assert state["video_totals"]["spend"] == 5.45
+        assert len(w.results.rows) == images
+
+
+def test_budget_preserves_total_in_both_modes() -> None:
+    from app.ads.meta.jobs import angle_budgets
+    from app.ads.meta.structure import split_budget
+
+    for total, currency in [(10, "USD"), (20, "USD"), (1000, "CLP")]:
+        shares = split_budget(total, 3, currency)
+        assert sum(minor_units(x, currency) for x in shares) == minor_units(total, currency)
+        assert list(angle_budgets("abo", total, ["a", "b", "c"], currency).values()) == shares
+    with pytest.raises(MetaError):
+        split_budget(2, 3, "CLP")
+
+
+def test_failed_enqueue_keeps_campaign_and_ads(monkeypatch) -> None:
+    from copy import deepcopy
+
+    from fastapi import HTTPException
+
+    w, batch_id, _ = meta_world()
+    publish(w, batch_id)
+    w.run_worker()
+    old = deepcopy(w.batches.rows[batch_id]["meta"])
+    images = deepcopy(w.creatives.rows)
+
+    async def unavailable(**kwargs):
+        raise HTTPException(503, "cola no disponible")
+
+    monkeypatch.setattr(w.jobs, "enqueue", unavailable)
+    assert publish(w, batch_id, new_campaign=True).status_code == 503
+    assert w.batches.rows[batch_id]["meta"] == old
+    assert w.creatives.rows == images

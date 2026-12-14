@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { TemplateInfo } from "@/lib/types";
 import { ErrorBox, Loading, StepNav } from "./step-nav";
-import type { StepProps } from "./wizard";
+import { inputsKey, type StepProps } from "./wizard";
 
 export function StepTemplate({ state, update, nav }: StepProps) {
   const t = useTranslations("wizard.template");
+  const tw = useTranslations("workflow");
   const tc = useTranslations("common");
   const [templates, setTemplates] = useState<TemplateInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +91,7 @@ export function StepTemplate({ state, update, nav }: StepProps) {
               </div>
             </div>
           ))}
-      <StepNav onBack={nav.back} onNext={nav.next} nextDisabled={!templates} />
+      <StepNav nextLabel={state.built?.key === inputsKey(state) ? undefined : tw("outline")} onBack={nav.back} onNext={nav.next} nextDisabled={!templates} />
     </section>
   );
 }

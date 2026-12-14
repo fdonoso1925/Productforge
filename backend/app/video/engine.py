@@ -39,6 +39,11 @@ SAFE: dict[str, tuple[float, float]] = {"9x16": (0.14, 0.35), "4x5": (0.06, 0.06
 SIDE = 90
 VISIBLE_ALPHA = 48  # por debajo de esta opacidad (sombra tenue) no tapa nada
 ARROW_ROOM = 120  # margen derecho del botón del CTA, donde se mueve la flecha
+WIPE = 0.26  # barrido de color entre escenas (cubre al final de una y destapa al inicio de otra)
+WIPE_SLANT = 0.14  # inclinación del borde del barrido (fracción del ancho)
+PHOTO_ZOOM = 0.1  # acercamiento lento de la foto de fondo durante su escena (Ken Burns)
+PHOTO_VEIL = 0.74  # opacidad del color de fondo sobre la foto: el texto conserva su contraste
+PHOTO_SCENES = ("hook", "cta")  # el gancho detiene el scroll; el cierre vuelve a la escena
 
 Anim = Literal["up", "pop", "fade", "reveal"]
 Sound = Literal["pop", "thud", "ding", "whoosh"]
@@ -245,6 +250,9 @@ class Element:
     sound: Sound | None = "pop"
     pulse: bool = False  # el botón del CTA late después de entrar
     extra: Image.Image | None = None  # la flecha que se mueve dentro del botón
+    float_: bool = (
+        False  # el producto «respira» después de entrar (nunca crece: no sale de la zona)
+    )
 
 
 @dataclass
@@ -252,6 +260,7 @@ class Scene:
     name: str
     dur: float
     elements: list[Element] = field(default_factory=list)
+    backdrop: Image.Image | None = None  # foto de fondo (ya velada) con acercamiento lento
 
 
 @dataclass
@@ -305,6 +314,7 @@ def build_scenes(
     ratio: VideoRatio = "9x16",
     mockup_book: Image.Image | None = None,
     mockup_bundle: Image.Image | None = None,
+    photo: Image.Image | None = None,
 ) -> tuple[Layout, list[Scene]]:
     W, H = SIZES[ratio]
     top_f, bottom_f = SAFE[ratio]
@@ -364,7 +374,9 @@ def build_scenes(
     # 3. Solución: frase + palabra clave grande + mockup de la portada + qué logra.
     solution = Scene("solution", SCENES[2][1])
     open_line = title(script.solution_title, 80, pal.text, 1)
-    big = title(script.solution_big, 140, pal.accent, 2)
+    big = title(script.solution_big, 118, pal.accent, 1)
+    if big.height < 84 * k * 1.1:  # en una línea quedaría chica: mejor dos
+        big = title(script.solution_big, 118, pal.accent, 2)
     caption_font, caption_lines = fit_font(
         fonts.regular_at, script.solution_caption, round(44 * k), cw - 40, 3
     )
@@ -374,14 +386,14 @@ def build_scenes(
     if mockup_book is not None:
         # El mockup ocupa lo que dejan los textos (nunca empuja nada fuera de la zona segura).
         room = lay.room - open_line.height - big.height - caption.height - 58
-        visual = fit_height(mockup_book, min(round((480 if tall else 360) * k), room))
+        visual = fit_height(mockup_book, min(round((680 if tall else 440) * k), room))
         stack.append((visual, True))
     stack.append((caption, False))
     ys = lay.stack(stack, [10, *([24] if visual else []), 24])
     solution.elements.append(Element(open_line, cx, ys[0], 0.15, "up"))
     solution.elements.append(Element(big, cx, ys[1], 0.6, "pop"))
     if visual is not None:
-        solution.elements.append(Element(visual, cx, ys[2], 0.9, "pop"))
+        solution.elements.append(Element(visual, cx, ys[2], 0.9, "pop", float_=True))
     solution.elements.append(Element(caption, cx, ys[-1], 1.4, "fade", None))
     scenes.append(solution)
 
@@ -404,7 +416,7 @@ def build_scenes(
 
     # 5. CTA: pack del producto + nombre + botón que late con flecha + línea de confianza.
     cta = Scene("cta", SCENES[4][1])
-    name = title(product_name, 84, pal.text, 3)
+    name = title(product_name, 68, pal.text, 2)
     bfont, blines = fit_font(fonts.bold_at, script.cta_button.upper(), round(52 * k), cw - 200, 1)
     btn_text = text_sprite(blines, bfont, pal.on_accent)
     button = pill(btn_text, pal.accent, pad_x=64, pad_y=30, pad_right=ARROW_ROOM)
@@ -414,14 +426,14 @@ def build_scenes(
     pack = None
     if mockup_bundle is not None:
         room = lay.room - name.height - button.height - sub.height - 90
-        pack = fit_height(mockup_bundle, min(round((380 if tall else 280) * k), room))
+        pack = fit_height(mockup_bundle, min(round((520 if tall else 360) * k), room))
         stack.append((pack, True))
     stack += [(name, False), (button, False), (sub, False)]
     gaps = [*([24] if pack else []), 40, 26]
     ys = lay.stack(stack, gaps)
     i = 0
     if pack is not None:
-        cta.elements.append(Element(pack, cx, ys[0], 0.1, "pop"))
+        cta.elements.append(Element(pack, cx, ys[0], 0.1, "pop", float_=True))
         i = 1
     cta.elements.append(Element(name, cx, ys[i], 0.35, "up"))
     cta.elements.append(
@@ -429,7 +441,25 @@ def build_scenes(
     )
     cta.elements.append(Element(sub, cx, ys[i + 2], 1.4, "fade", None))
     scenes.append(cta)
+    if photo is not None:
+        backdrop = veiled_photo(photo, lay, pal)
+        for scene in scenes:
+            if scene.name in PHOTO_SCENES:
+                scene.backdrop = backdrop
     return lay, scenes
+
+
+def veiled_photo(photo: Image.Image, lay: Layout, pal: VideoPalette) -> Image.Image:
+    """La foto recortada al formato (cubre todo) con un velo del color de fondo: el texto se
+    diseñó sobre ese color, así que conserva su contraste y la foto se ve viva debajo."""
+    src = photo.convert("RGB")
+    ratio = max(lay.W / src.width, lay.H / src.height)
+    size = (max(lay.W, round(src.width * ratio)), max(lay.H, round(src.height * ratio)))
+    src = src.resize(size, Image.Resampling.LANCZOS)
+    left, top = (src.width - lay.W) // 2, (src.height - lay.H) // 2
+    src = src.crop((left, top, left + lay.W, top + lay.H)).convert("RGBA")
+    veil = Image.new("RGBA", (lay.W, lay.H), rgba(pal.bg, round(255 * PHOTO_VEIL)))
+    return Image.alpha_composite(src, veil)
 
 
 def fit_height(image: Image.Image, height: int) -> Image.Image:
@@ -453,8 +483,8 @@ def background(lay: Layout, pal: VideoPalette, seed: str) -> tuple[Image.Image, 
     base = Image.new("RGBA", (lay.W, lay.H), rgba(pal.bg))
     rnd = random.Random(seed)  # noqa: S311 — decoración, no seguridad
     shapes = []
-    for i in range(6):
-        size = rnd.randint(70, 150)
+    for i in range(9):
+        size = rnd.randint(70, 150) if i < 6 else rnd.randint(150, 240)
         kind = ("ring", "dot", "plus")[i % 3]
 
         def draw(d: ImageDraw.ImageDraw, k: int, kind=kind, size=size) -> None:
@@ -472,6 +502,9 @@ def background(lay: Layout, pal: VideoPalette, seed: str) -> tuple[Image.Image, 
         sprite = hi((size, size), draw)
         x = rnd.choice([rnd.uniform(0.03, 0.2), rnd.uniform(0.8, 0.97)]) * lay.W
         y = rnd.uniform(0.06, 0.94) * lay.H
+        if i >= 6:  # formas grandes en la franja de abajo (sin texto): que no quede vacía
+            x = rnd.uniform(0.1, 0.9) * lay.W
+            y = rnd.uniform(lay.bottom + 0.15 * (lay.H - lay.bottom), lay.H * 0.97)
         shapes.append((sprite, x, y, rnd.uniform(0, math.tau), rnd.uniform(0.6, 1.1)))
     return base, shapes
 
@@ -479,18 +512,61 @@ def background(lay: Layout, pal: VideoPalette, seed: str) -> tuple[Image.Image, 
 # ───────────────────────────── cuadros y sonido ─────────────────────────────
 
 
+def zoomed(backdrop: Image.Image, z: float) -> Image.Image:
+    """Recorte central de la foto a escala `z` (≥ 1) devuelto al tamaño del cuadro."""
+    w, h = backdrop.size
+    cw, ch = w / z, h / z
+    box = ((w - cw) / 2, (h - ch) / 2, (w + cw) / 2, (h + ch) / 2)
+    return backdrop.resize((w, h), Image.Resampling.BILINEAR, box=box)
+
+
+def wipe(frame: Image.Image, lay: Layout, color: str, cover: float, rising: bool) -> None:
+    """Panel de color inclinado. `rising`: entra desde abajo y cubre (`cover` 0→1); si no,
+    se va hacia arriba destapando la escena nueva (`cover` 1→0)."""
+    if cover <= 0:
+        return
+    slant = WIPE_SLANT * lay.W
+    span = lay.H + slant
+    d = ImageDraw.Draw(frame)
+    if rising:  # borde de arriba que sube
+        edge = lay.H - span * cover
+        d.polygon([(0, edge + slant), (lay.W, edge), (lay.W, lay.H), (0, lay.H)], fill=rgba(color))
+    else:  # borde de abajo que sube (el panel se va por arriba)
+        edge = span * cover - slant
+        d.polygon([(0, 0), (lay.W, 0), (lay.W, edge), (0, edge + slant)], fill=rgba(color))
+
+
 def frame_at(
-    lay: Layout, scene: Scene, t: float, base: Image.Image, shapes: list, global_t: float
+    lay: Layout,
+    scene: Scene,
+    t: float,
+    base: Image.Image,
+    shapes: list,
+    global_t: float,
+    *,
+    wipe_color: str | None = None,
+    wipe_in: bool = False,
+    wipe_out: bool = False,
 ) -> Image.Image:
-    frame = base.copy()
+    """Un cuadro. `wipe_in`: esta escena empieza destapándose tras el barrido de color;
+    `wipe_out`: termina cubierta por el barrido (va otra escena después)."""
+    if scene.backdrop is not None:
+        frame = zoomed(scene.backdrop, 1 + PHOTO_ZOOM * clamp(t / scene.dur))
+    else:
+        frame = base.copy()
     for sprite, x, y, phase, speed in shapes:
         put(frame, sprite, x, y + 18 * math.sin(global_t * speed + phase))
-    fade = clamp((scene.dur - t) / FADE_OUT)
+    # Con barrido de color no hace falta fundir: el panel tapa la salida.
+    fade = 1.0 if wipe_out else clamp((scene.dur - t) / FADE_OUT)
     for el in scene.elements:
         p = prog(t, el.start, 0.42)
         if p <= 0:
             continue
-        if el.anim == "up":
+        if el.float_ and p >= 1:
+            # Respira: se achica apenas y vuelve (nunca crece, así no sale de la zona segura).
+            breath = 1 - 0.035 * (0.5 - 0.5 * math.cos(2.2 * (t - el.start - 0.42)))
+            put(frame, el.sprite, el.cx, el.cy, breath, fade)
+        elif el.anim == "up":
             e = ease_out(p)
             put(frame, el.sprite, el.cx, el.cy + 60 * (1 - e), 1.0, e * fade)
         elif el.anim == "pop":
@@ -510,6 +586,11 @@ def frame_at(
             part = el.sprite.crop((0, 0, width, el.sprite.height))
             left = el.cx - el.sprite.width / 2
             put(frame, part, left + width / 2, el.cy, 1.0, fade)
+    if wipe_color is not None:
+        if wipe_out and t > scene.dur - WIPE:
+            wipe(frame, lay, wipe_color, ease_out(prog(t, scene.dur - WIPE, WIPE)), True)
+        if wipe_in and t < WIPE:
+            wipe(frame, lay, wipe_color, 1 - ease_out(prog(t, 0, WIPE)), False)
     return frame
 
 
@@ -534,8 +615,12 @@ def render_frames(
     """Todos los cuadros del video, en orden (RGBA)."""
     base, shapes = background(lay, pal, seed)
     offset = 0.0
-    for scene in scenes:
+    last = len(scenes) - 1
+    for i, scene in enumerate(scenes):
         for f in range(round(scene.dur * FPS)):
             t = f / FPS
-            yield frame_at(lay, scene, t, base, shapes, offset + t)
+            yield frame_at(
+                lay, scene, t, base, shapes, offset + t,
+                wipe_color=pal.accent, wipe_in=i > 0, wipe_out=i < last,
+            )  # fmt: skip
         offset += scene.dur

@@ -1,3 +1,4 @@
+import { canAdvertise, itemProgress, libraryPage, readPages } from "@/lib/library";
 import { ArrowRight, Megaphone, Plus } from "lucide-react";
 import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
 import { CardImagesProvider, ProductCover } from "@/components/library/product-cover";
@@ -11,14 +12,15 @@ import type { HistoryRow } from "@/lib/types";
 import { BackendStatus } from "./backend-status";
 
 type RecentRow = Pick<HistoryRow, "id" | "title" | "niche" | "market" | "main_format" | "status">;
-const STATUSES = ["ready", "outline_ready", "generating", "error"] as const;
+const STATUSES = ["ready", "outline_ready", "generating", "error", "draft"] as const;
 const MARKETS = ["es-LATAM", "pt-BR"] as const;
 type Chip = { key: string; label: string; n: number; href: string; active: boolean };
 
 export default async function HomePage({ params, searchParams }: PageProps<"/[locale]">) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const { f, m } = await searchParams;
+  const tw = await getTranslations("workflow");
+  const { f, m, page: requested } = await searchParams;
   const t = await getTranslations("home");
   const th = await getTranslations("history");
   const tf = await getTranslations("formats");
@@ -32,35 +34,34 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   const name = (words.length ? words : [email]).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
   // Lecturas directas con RLS: solo se cuentan y suman cosas del propio usuario.
-  const [products, batches, sales, recent] = await Promise.all([
-    supabase.from("products").select("id", { count: "exact", head: true }),
+  const [all, batches, sales] = await Promise.all([
+    readPages<RecentRow>((start, end) => supabase.from("products")
+      .select("id, title, niche, market, main_format, status", { count: "exact" })
+      .order("created_at", { ascending: false }).order("id").range(start, end)),
     supabase.from("ad_batches").select("id", { count: "exact", head: true }),
-    // Ventas reales de Hotmart (la facturación neta en USD que cobra el usuario), no el valor
-    // que reporta el píxel de Meta: ese mezcla monedas y no es lo cobrado.
-    supabase.from("hotmart_sales").select("status, net_usd").limit(10000),
-    supabase
-      .from("products")
-      .select("id, title, niche, market, main_format, status")
-      .order("created_at", { ascending: false })
-      .limit(48),
+    readPages<{ net_usd: number | null }>((start, end) => supabase.from("hotmart_sales")
+      .select("net_usd", { count: "exact" }).in("status", [...PAID])
+      .order("id").range(start, end)),
   ]);
-  const paid = (sales.data ?? []).filter((r) => PAID.has(String(r.status)));
-  const purchases = paid.length;
-  const revenue = paid.reduce((a, r) => a + (typeof r.net_usd === "number" ? r.net_usd : 0), 0);
-  const all = (recent.data ?? []) as RecentRow[];
+  if (!all) return <main className="p-8" role="alert">{tw("failed")}</main>;
+  const purchases = sales?.length;
+  const revenue = sales?.every((r) => typeof r.net_usd === "number")
+    ? sales.reduce((sum, r) => sum + (r.net_usd ?? 0), 0) : undefined;
   const number = (n: number) => format.number(n, { maximumFractionDigits: 0 });
 
   // Dos filtros que se combinan: idioma (mercado) y estado. Cada chip conserva el otro filtro.
   const market = MARKETS.find((x) => x === m);
   const filter = STATUSES.find((s) => s === f);
-  const href = (status?: string, mk?: string) => {
+  const href = (status?: string, mk?: string, page = 1) => {
     const q = new URLSearchParams();
+    if (page > 1) q.set("page", String(page));
     if (mk) q.set("m", mk);
     if (status) q.set("f", status);
     return q.size ? `/?${q}` : "/";
   };
   const inMarket = market ? all.filter((r) => r.market === market) : all;
-  const rows = filter ? inMarket.filter((r) => r.status === filter) : inMarket;
+  const filtered = filter ? inMarket.filter((r) => r.status === filter) : inMarket;
+  const { page, pages, rows } = libraryPage(filtered, requested);
   const counts = Object.fromEntries(STATUSES.map((s) => [s, inMarket.filter((r) => r.status === s).length]));
   const marketChips: Chip[] = [
     { key: "all", label: t("allLanguages"), n: all.length, href: href(filter), active: !market },
@@ -84,14 +85,19 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   ];
   // «Continuar»: lo último que quedó a medias (sin generar, generando o con errores); si no, lo último.
   const pending = all.find((r) => r.status !== "ready") ?? all[0];
+  const job = pending?.status === "generating"
+    ? await supabase.from("jobs").select("progress").eq("product_id", pending.id)
+      .neq("kind", "upload").order("created_at", { ascending: false }).limit(1).maybeSingle()
+    : null;
+  const progress = itemProgress(job?.data?.progress);
   const metrics = [
     {
       label: t("revenue"),
-      value: revenue ? format.number(revenue, { style: "currency", currency: "USD", maximumFractionDigits: 0 }) : "—",
+      value: revenue !== undefined ? format.number(revenue, { style: "currency", currency: "USD" }) : "—",
     },
-    { label: t("products"), value: number(products.count ?? 0) },
-    { label: t("ads"), value: number(batches.count ?? 0) },
-    { label: t("purchases"), value: purchases ? number(purchases) : "—" },
+    { label: t("products"), value: number(all.length) },
+    { label: t("ads"), value: batches.count === null ? "—" : number(batches.count) },
+    { label: t("purchases"), value: purchases !== undefined ? number(purchases) : "—" },
   ];
 
   return (
@@ -100,7 +106,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
       <section className="grid items-center gap-8 lg:grid-cols-[1fr_minmax(0,480px)]">
         <div className="min-w-0">
           <p className="truncate text-[13px] font-semibold tracking-[0.14em] text-lavender uppercase">
-            {t("library", { count: products.count ?? 0 })}
+            {t("library", { count: all.length })}
           </p>
           <h1 className="mt-3 mb-3 text-[32px] leading-[1.1] font-semibold break-words md:text-[52px]">{name}</h1>
           <p className="max-w-md text-[15px] leading-relaxed text-muted-foreground md:text-lg">{t("tagline")}</p>
@@ -120,14 +126,20 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
           <div className="glass flex gap-5 rounded-[20px] p-4 md:p-5">
             <ProductCover seed={pending.id} title={pending.title ?? pending.niche} size="sm" className="w-24 shrink-0 md:w-28" />
             <div className="flex min-w-0 flex-1 flex-col justify-center gap-2.5">
-              <p className="text-xs font-semibold tracking-[0.12em] text-lavender uppercase">{t("continueTitle")}</p>
+              <p className="text-xs font-semibold tracking-[0.12em] text-lavender uppercase">{th(`status.${pending.status}`)}</p>
               <p className="line-clamp-2 font-heading text-lg font-semibold md:text-xl">{pending.title ?? pending.niche}</p>
               <p className="truncate text-sm text-muted-foreground">
                 {tf(`${pending.main_format}.name`)} · {tm(pending.market)}
               </p>
-              <Progress value={pending.status === "ready" ? 100 : pending.status === "generating" ? 60 : 25} className="gap-0" />
+              {progress && (
+                <div className="text-xs">
+                  {tw("pieces", { done: progress.done, total: progress.total })}
+                  <Progress value={progress.percent} className="gap-0" />
+                </div>
+              )}
               <Link href={`/products/${pending.id}`} className={buttonVariants({ size: "sm", className: "self-start" })}>
-                {t("continueCta")}
+                {pending.status === "error" ? tw("review") : pending.status === "generating"
+                  ? tw("track") : pending.status === "ready" ? tw("open") : t("continueCta")}
                 <ArrowRight aria-hidden />
               </Link>
             </div>
@@ -146,6 +158,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
         </dl>
       </section>
 
+      {(!sales || batches.error) && <p role="alert">{tw("failed")}</p>}
       <section aria-labelledby="shelf" className="flex flex-col gap-5">
         {[
           { label: t("filterLanguage"), list: marketChips },
@@ -178,7 +191,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
           <h2 id="shelf" className="text-[22px] font-semibold md:text-[26px]">
             {t("title")}
           </h2>
-          <span className="text-sm text-muted-foreground">{t("shown", { count: rows.length })}</span>
+          <span className="text-sm text-muted-foreground">{t("shown", { count: filtered.length })}</span>
         </div>
 
         {rows.length === 0 ? (
@@ -211,18 +224,25 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
                   <Link href={`/products/${row.id}`} className={buttonVariants({ className: "h-10 flex-1" })}>
                     {t("view")}
                   </Link>
-                  <Link
+                  {canAdvertise(row.status) && <Link
                     href={`/ads/new?product=${row.id}`}
                     aria-label={t("createAds")}
                     title={t("createAds")}
                     className={buttonVariants({ variant: "outline", size: "icon", className: "size-10 shrink-0" })}
                   >
                     <Megaphone aria-hidden />
-                  </Link>
+                  </Link>}
                 </div>
               </li>
             ))}
           </ul>
+        )}
+        {pages > 1 && (
+          <nav className="flex flex-wrap items-center justify-center gap-4">
+            {page > 1 && <Link className={buttonVariants({ variant: "outline" })} href={href(filter, market, page - 1)}>{tw("previous")}</Link>}
+            <span>{tw("page", { page, pages })}</span>
+            {page < pages && <Link className={buttonVariants({ variant: "outline" })} href={href(filter, market, page + 1)}>{tw("following")}</Link>}
+          </nav>
         )}
       </section>
 

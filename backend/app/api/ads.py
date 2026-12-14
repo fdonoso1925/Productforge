@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
 
 from app.ads import jobs as ad_jobs
+from app.ads.image_prompts import as_text as prompts_text
+from app.ads.image_prompts import batch_image_prompts
 from app.ads.insights import winner_angles
 from app.ads.schemas import (
     AdBrief,
@@ -28,6 +30,8 @@ from app.auth import CurrentUser, get_current_user
 from app.content.schemas import Market, Problem
 from app.db.supabase import NotFound
 from app.deps import ServicesDep
+from app.generators.cover import image_exists
+from app.generators.cover import image_path as cover_image_path
 from app.pricing import price_errors
 from app.security import ai_rate_limit, work_rate_limit
 from app.templates_engine.model import list_templates
@@ -113,6 +117,11 @@ class RenderIn(BaseModel):
     creative_ids: list[UUID] = Field(default_factory=list, max_length=200)
     # Recompone también lo ya compuesto (p. ej. para ponerle foto de fondo a un lote anterior).
     force: bool = False
+
+
+class OwnImageIn(BaseModel):
+    # Imagen ya subida con `POST /cover-images`; null = volver a la foto automática.
+    image_id: UUID | None
 
 
 class EditIn(BaseModel):
@@ -416,16 +425,22 @@ async def edit_creative(creative_id: UUID, body: EditIn, user: User, services: S
         )
         sibling["copy"] = draft.model_dump(mode="json")
     redo = [c for c in siblings if c["status"] == "rendered" or c["id"] == creative["id"]]
+    await recompose(services, batch, redo)
+    return await services.ad_creatives.get(creative_id, user.id)
+
+
+async def recompose(services, batch: dict, creatives: list[dict]) -> None:
+    """Vuelve a componer estos creativos ya mismo (sin IA)."""
     deps = services.ads()
     template = await asyncio.to_thread(
         ad_jobs.load_template, services.settings.templates_dir, batch["template_id"]
     )
     mockup = (
         await ad_jobs.batch_cover(deps, batch, template)
-        if ad_jobs.needs_mockup(deps, redo)
+        if ad_jobs.needs_mockup(deps, creatives)
         else None
     )
-    for c in redo:
+    for c in creatives:
         try:
             await ad_jobs.render_creative(deps, batch, c, template=template, mockup=mockup)
         except Exception:
@@ -433,7 +448,58 @@ async def edit_creative(creative_id: UUID, body: EditIn, user: User, services: S
             raise HTTPException(
                 status.HTTP_500_INTERNAL_SERVER_ERROR, "no se pudo componer"
             ) from None
+
+
+@router.put("/creatives/{creative_id}/image", dependencies=[Depends(work_rate_limit)])
+async def set_own_image(
+    creative_id: UUID, body: OwnImageIn, user: User, services: ServicesDep
+) -> dict:
+    """Usa una imagen propia (generada o elegida por el usuario) de fondo en todos los formatos
+    de este borrador y los recompone sin IA. `image_id: null` vuelve a la foto automática."""
+    creative = await owned_creative(services, creative_id, user)
+    if creative["status"] == "discarded":
+        raise HTTPException(status.HTTP_409_CONFLICT, "el creativo está descartado")
+    path = None
+    if body.image_id is not None:
+        if not await image_exists(services.storage, user.id, body.image_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "imagen no encontrada")
+        path = cover_image_path(user.id, body.image_id)
+    batch = await services.ad_batches.get(creative["batch_id"], user.id)
+    await require_no_active_job(services, batch)
+    siblings = [
+        c
+        for c in await services.ad_creatives.list_for_batch(batch["id"])
+        if c["group_id"] == creative["group_id"] and c["status"] != "discarded"
+    ]
+    values = {
+        "image_provider": ad_jobs.OWN if path else None,
+        "base_image_path": path,
+        "image_credit": None,
+        "image_cost_usd": 0,
+    }
+    for c in siblings:
+        await services.ad_creatives.update(c["id"], **values)
+        c.update(values)
+    await recompose(services, batch, siblings)
     return await services.ad_creatives.get(creative_id, user.id)
+
+
+@router.get("/batches/{batch_id}/image-prompts")
+async def image_prompts(batch_id: UUID, user: User, services: ServicesDep) -> dict:
+    """Paquete de imágenes para crear por tu cuenta: búsqueda en Pixabay y prompt de calidad por
+    borrador y formato (sin IA)."""
+    batch = await owned_batch(services, batch_id, user)
+    template = await asyncio.to_thread(
+        ad_jobs.load_template, services.settings.templates_dir, batch["template_id"]
+    )
+    brief_ = ad_jobs.batch_brief(batch)
+    items = batch_image_prompts(
+        await services.ad_creatives.list_for_batch(batch["id"]),
+        niche=batch["niche"],
+        product=brief_.product_name,
+        palette=template.palette,
+    )
+    return {"items": items, "text": prompts_text(items, brief_.product_name)}
 
 
 @router.post("/creatives/{creative_id}/render", dependencies=[Depends(work_rate_limit)])

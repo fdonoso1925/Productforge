@@ -133,6 +133,7 @@ export function MetaPanel({
       setNonce((n) => n + 1);
     } catch (e) {
       if (e instanceof ApiError && e.code === "campaign_settings_changed") setConflict(e.errors);
+      else if (e instanceof ApiError && e.code === "campaign_confirmation_required") setConflict([]);
       else setError(e instanceof ApiError ? e.message : String(e));
     }
   };
@@ -199,6 +200,11 @@ export function MetaPanel({
           )}
           {state.error && state.status !== "done" && <p className="text-destructive">{state.error}</p>}
           {state.status === "done" && <p className="text-muted-foreground">{t("paused")}</p>}
+          {state.video_totals && (
+            <p className="text-xs text-muted-foreground">
+              {t("videoTotals", { ...state.video_totals, currency: account.currency ?? "" })}
+            </p>
+          )}
           {state.active_ads > 0 && <p className="font-medium text-amber-600">{t("active", { count: state.active_ads })}</p>}
           <div className="flex flex-wrap items-center gap-3">
             <Button
@@ -307,7 +313,7 @@ export function MetaPanel({
           {error && <ErrorBox message={error} />}
           {conflict && (
             <div role="alert" className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-              <p>{t("conflict.text", { changed: conflict.join(", ") })}</p>
+              <p>{conflict.length ? t("conflict.text", { changed: conflict.join(", ") }) : t("conflict.verify")}</p>
               <div className="flex flex-wrap items-center gap-3">
                 <ConfirmButton
                   size="sm"

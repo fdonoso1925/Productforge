@@ -18,6 +18,9 @@ html, body { margin: 0; padding: 0; }
 .sub { font-size: {{ fs.sub }}px; line-height: 1.28; margin-top: 30px; opacity: 0.92; }
 /* Palabras destacadas del titular (*así*): sobre un bloque del color de acento. */
 mark { background: {{ c.accent }}; color: {{ c.accent_fg }}; padding: 0 0.12em; border-radius: 0.14em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* El producto (mockup de la portada) debajo del texto, cuando hay lugar. */
+.product { margin-top: 44px; text-align: center; }
+.product img { height: {{ product_h }}px; }
 .cta { display: inline-block; background: {{ c.accent }}; color: {{ c.accent_fg }}; font-family: '{{ f.body }}'; font-weight: 700; font-size: {{ fs.cta }}px; padding: 22px 46px; border-radius: 18px; }
 </style>
 </head>
@@ -25,7 +28,9 @@ mark { background: {{ c.accent }}; color: {{ c.accent_fg }}; padding: 0 0.12em; 
 <div class="ad ratio-{{ ratio }}">
 {% if bg_uri %}
 <img class="photo" src="{{ bg_uri }}" alt="" style="position: absolute; left: 0; top: 0; width: {{ W }}px; height: {{ H }}px;">
-<div class="veil" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: {{ veil_color }}; opacity: {{ veil }};"></div>
+{# Velo completo donde va el texto (la zona segura) y más suave fuera de ella: la foto se ve viva. #}
+{% set top_pct = (100 * pad.top / H) | round(1) %}{% set bottom_pct = (100 - 100 * pad.bottom / H) | round(1) %}
+<div class="veil" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(to bottom, {{ veil_rgba(veil_edge) }} 0%, {{ veil_rgba(veil) }} {{ top_pct }}%, {{ veil_rgba(veil) }} {{ bottom_pct }}%, {{ veil_rgba(veil_edge) }} 100%);"></div>
 {% endif %}
 {% include template_id ~ "/ad.html.j2" %}
 </div>

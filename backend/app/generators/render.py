@@ -2,7 +2,9 @@
 
 import io
 import os
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 
 # En Windows, WeasyPrint necesita las DLL de Pango (MSYS2). En Linux/Docker vienen del sistema.
 _MSYS_BIN = Path(r"C:\msys64\ucrt64\bin")
@@ -13,6 +15,19 @@ import pypdfium2 as pdfium  # noqa: E402
 from weasyprint import HTML  # noqa: E402
 from weasyprint.text.fonts import FontConfiguration  # noqa: E402
 
+# PDFium comparte estado nativo entre documentos y entre hilos del proceso.
+_pdfium_lock = Lock()
+
+
+@contextmanager
+def pdf_document(data: bytes):
+    with _pdfium_lock:
+        document = pdfium.PdfDocument(data)
+        try:
+            yield document
+        finally:
+            document.close()
+
 
 def html_to_pdf(html: str, base_url: Path) -> bytes:
     fonts = FontConfiguration()
@@ -20,21 +35,19 @@ def html_to_pdf(html: str, base_url: Path) -> bytes:
 
 
 def pdf_page_to_png(pdf: bytes, page: int = 0, width: int = 1200) -> bytes:
-    document = pdfium.PdfDocument(pdf)
-    try:
+    with pdf_document(pdf) as document:
         target = document[page]
         scale = width / target.get_width()
-        image = target.render(scale=scale).to_pil()
-    finally:
-        document.close()
+        bitmap = target.render(scale=scale)
+        try:
+            image = bitmap.to_pil().copy()
+        finally:
+            bitmap.close()
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
 
 
 def pdf_page_count(pdf: bytes) -> int:
-    document = pdfium.PdfDocument(pdf)
-    try:
+    with pdf_document(pdf) as document:
         return len(document)
-    finally:
-        document.close()

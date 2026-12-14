@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     supabase_url: str = "http://127.0.0.1:54321"
     supabase_service_role_key: str = ""
     supabase_jwt_secret: str = ""
+    supabase_jwt_issuer: str = ""  # Solo para emisores personalizados.
 
     allowed_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
     cors_origins: Annotated[list[str], NoDecode] = Field(
@@ -31,8 +32,8 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: str = ""
-    claude_model_outline: str = "claude-sonnet-5-5"
-    claude_model_content: str = "claude-sonnet-5-5"
+    claude_model_outline: str = "claude-opus-5-5"
+    claude_model_content: str = "claude-opus-5-5"
     claude_effort: str = "high"
 
     prompts_dir: Path = BACKEND_DIR.parent / "prompts"
@@ -61,6 +62,11 @@ class Settings(BaseSettings):
     gemini_image_model: str = "gemini-3.1-flash-lite-image"
     gemini_image_price_usd: float = 0.034
     gemini_daily_usd_cap: float = 0.0
+    # Revisión visual con IA de cada anuncio compuesto (la IA mira el PNG; ~2 centavos por imagen).
+    ad_visual_review: bool = True
+    # Revisión del editor jefe de cada pieza del paquete (la IA mira el PDF) y una reescritura si
+    # la nota es menor que 7. Más IA (y tiempo) por pieza: calidad primero.
+    package_quality_review: bool = True
 
     # Videos con el motor de Lemo-Opuscar (opcional): carpeta de la librería ya instalada
     # (`setup.sh deps`: Node 20+, playwright-core y Chromium sin ventana) y ffmpeg 7+. Vacío o
@@ -96,6 +102,10 @@ class Settings(BaseSettings):
     @classmethod
     def _lower(cls, value: list[str]) -> list[str]:
         return [email.lower() for email in value]
+
+    @property
+    def jwt_issuer(self) -> str:
+        return self.supabase_jwt_issuer.strip() or f"{self.supabase_url.rstrip('/')}/auth/v1"
 
     @property
     def jwks_url(self) -> str:

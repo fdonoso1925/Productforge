@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, ImageIcon, Languages, Maximize2, Pencil, Repeat2, TrendingUp, Wand2 } from "lucide-react";
+import { Download, ImageIcon, ImagePlus, Languages, Maximize2, Pencil, Repeat2, TrendingUp, Wand2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmButton } from "@/components/product/confirm-button";
@@ -20,9 +20,11 @@ import {
   type ResultRow,
   worstPolicy,
 } from "@/lib/ads";
+import { formatUsd, useAiCost } from "@/lib/ai-cost";
 import { ApiError, type AdExport, api } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { AdsDrive } from "./ads-drive";
+import { ImagePackPanel } from "./image-pack";
 import { MetaPanel } from "./meta-panel";
 import { CreativeEditor } from "./creative-editor";
 import { CreativePreview } from "./creative-preview";
@@ -60,6 +62,8 @@ export function BatchView({ batchId }: { batchId: string }) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   // ¿Hay algún proveedor de fotos activo? Si sí, se ofrece ponerle foto a los anuncios ya hechos.
+  const [showImages, setShowImages] = useState(false);
+  const aiCost = useAiCost("batch_id", batchId, String(nonce));
   const [photosOn, setPhotosOn] = useState(false);
 
   // Lecturas directas a Supabase: RLS garantiza que solo vemos lo nuestro.
@@ -169,6 +173,8 @@ export function BatchView({ batchId }: { batchId: string }) {
   const rendered = live.filter((c) => c.status === "rendered");
   const pending = live.filter((c) => c.status === "planned" || c.status === "error");
   const withoutPhoto = rendered.filter((c) => !c.base_image_path);
+  // Fotos automáticas ya puestas: se pueden volver a buscar (con el curador) sin tocar las propias.
+  const autoPhotos = rendered.filter((c) => c.base_image_path && c.image_provider !== "own");
   const working = isActive(job) || batch.status === "planning" || batch.status === "rendering";
   // Recorrido del lote: 1 anuncios (revisar textos y componer) → 2 videos → 3 publicar → 4 resultados.
   const imagesDone = rendered.length > 0 && pending.length === 0;
@@ -229,6 +235,7 @@ export function BatchView({ batchId }: { batchId: string }) {
             { value: String(groups.length), label: td("drafts") },
             { value: `${rendered.length}/${live.length}`, label: td("rendered") },
             ...(batch.ratios.length ? [{ value: batch.ratios.join(" · "), label: td("measures") }] : []),
+            ...(aiCost ? [{ value: formatUsd(aiCost), label: td("aiCost") }] : []),
           ]}
           includes={{
             title: td("includesAds"),
@@ -281,6 +288,20 @@ export function BatchView({ batchId }: { batchId: string }) {
                   {t("recomposePhotos", { count: withoutPhoto.length })}
                 </Button>
               )}
+              {photosOn && autoPhotos.length > 0 && (
+                <ConfirmButton
+                  size="default"
+                  label={t("refreshPhotos", { count: autoPhotos.length })}
+                  confirmLabel={t("refreshPhotosConfirm")}
+                  onConfirm={() => void run(() => api.adsRender(batchId, autoPhotos.map((c) => c.id), true))}
+                  disabled={busy || working}
+                  icon={<ImageIcon aria-hidden />}
+                />
+              )}
+              <Button variant="outline" onClick={() => setShowImages((v) => !v)} aria-expanded={showImages}>
+                <ImagePlus aria-hidden />
+                {t("imagePack")}
+              </Button>
               <ConfirmButton
                 size="default"
                 label={t("duplicate", { market: tm(otherMarket) })}
@@ -291,6 +312,7 @@ export function BatchView({ batchId }: { batchId: string }) {
               />
             </div>
           </div>
+          {showImages && <ImagePackPanel batchId={batchId} onChanged={refresh} />}
           {batch.parent_batch_id && (
             <p className="text-sm text-muted-foreground">
               {t("duplicatedFrom")}{" "}
@@ -501,6 +523,8 @@ function GroupCard({
 
         {own.length > 0 && <MetricsLine rows={own} />}
 
+        <VisualReview items={items} />
+
         {(notes.length > 0 || lead.policy_notes?.rewrite) && (
           <details className="rounded-lg bg-muted/40 p-3 text-sm">
             <summary className="cursor-pointer font-medium">{t("batch.policyNotes", { count: notes.length })}</summary>
@@ -590,3 +614,34 @@ function Thumb({ creative, url, onOpen }: { creative: CreativeRow; url?: string;
   );
 }
 
+
+/** Lo que vio la IA en cada formato ya compuesto (legibilidad, producto, foto, calidad). */
+function VisualReview({ items }: { items: CreativeRow[] }) {
+  const t = useTranslations("ads");
+  const reviewed = items.filter((c) => c.score_notes?.visual);
+  if (reviewed.length === 0) return null;
+  const lowest = Math.min(...reviewed.map((c) => c.score_notes!.visual!.score));
+  return (
+    <details className="rounded-lg bg-muted/40 p-3 text-sm">
+      <summary className="cursor-pointer font-medium">{t("batch.visual", { score: lowest })}</summary>
+      <ul className="mt-2 flex flex-col gap-2">
+        {reviewed.map((c) => (
+          <li key={c.id}>
+            <span className="font-medium">
+              {c.ratio.replace("x", ":")} · {t("batch.visualScore", { score: c.score_notes!.visual!.score })}
+            </span>
+            {c.score_notes!.visual!.issues.length > 0 ? (
+              <ul className="list-disc pl-5 text-muted-foreground">
+                {c.score_notes!.visual!.issues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground">{t("batch.visualOk")}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}

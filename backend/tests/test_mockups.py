@@ -108,3 +108,25 @@ def test_a_flat_cover_still_works_as_before() -> None:
         mockup_png=cover(),
     )
     assert report.outside == [] and pdf.startswith(b"%PDF")
+
+
+def test_offer_ads_show_the_main_book_in_front_of_its_bonus_covers() -> None:
+    """La oferta muestra el paquete: el libro principal manda y detrás van las portadas reales
+    de los bonus y order bumps (no un pack con la misma portada repetida)."""
+    from app.generators.bump_preview import inside_mockup, page_fan
+
+    template = load_template(Settings().templates_dir, "bold-moderno")
+    cover = product_mockup(template, "es-LATAM", "Bandeja Única", "Un método")
+    book = cached_mockup("book", cover)
+    fan = page_fan([Image.new("RGB", (900, 1270), c) for c in ("#1d4ed8", "#16a34a", "#f59e0b")])
+    pages_view = Image.open(io.BytesIO(inside_mockup(fan, book)))
+    package = Image.open(io.BytesIO(inside_mockup(fan, book, book_share=0.95)))
+
+    def book_height(im: Image.Image) -> int:
+        # El libro queda abajo a la izquierda: su alto es la columna opaca del borde izquierdo.
+        column = im.crop((im.width // 20, 0, im.width // 20 + 1, im.height)).getchannel("A")
+        box = column.point(lambda a: 255 if a > 200 else 0).getbbox()
+        return (box[3] - box[1]) if box else 0
+
+    assert book_height(package) / package.height > book_height(pages_view) / pages_view.height
+    assert book_height(package) / package.height > 0.8  # el principal domina el paquete

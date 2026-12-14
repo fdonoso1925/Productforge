@@ -5,6 +5,7 @@ import asyncio
 import base64
 import hashlib
 import io
+from dataclasses import replace
 from uuid import uuid4
 
 import httpx
@@ -25,7 +26,7 @@ from app.ads.images.pixabay import PixabayProvider
 from app.ads.images.router import ImageRouter, UnusableImage, build_router, fit_image
 from app.ads.jobs import FALLBACK_TEMPLATE, available_templates
 from app.ads.render import MAX_VEIL, MIN_VEIL, MissingImage, photo_veil, veil_color
-from app.ads.schemas import CreativeDrafts, CreativeReview, CreativeReviews
+from app.ads.schemas import CreativeDrafts, CreativeReview, CreativeReviews, VisualVerdict
 from app.config import Settings
 from tests.memory import MemoryImageCache, MemoryProviderUsage, MemoryStorage
 from tests.test_ads_render import BOLD, R, copy, overlapping, text_boxes
@@ -86,7 +87,7 @@ HIT = {
 PERSON = {
     **HIT,
     "id": 78,
-    "tags": "woman, laptop, office",
+    "tags": "woman, desk, notebook",
     "largeImageURL": "https://pixabay.com/get/p.jpg",
 }
 
@@ -138,6 +139,8 @@ def test_pixabay_caches_searches_for_24_hours_and_respects_its_rate_limit() -> N
     for _ in range(100):
         try:
             asyncio.run(provider.fetch(ImageRequest("x", (f"q{_}",), "4:5")))
+        except ProviderRejected:
+            continue  # la foto de prueba no tiene que ver con «q…»: igual gastó la búsqueda
         except ProviderQuota:
             break
     else:
@@ -693,8 +696,8 @@ def test_a_photo_turns_any_template_into_light_text_on_a_dark_veil() -> None:
 
 
 def test_the_veil_is_a_darker_shade_of_the_brand_color() -> None:
-    assert veil_color("#5B21B6") == "#321264"
-    assert veil_color("#FFFFFF") == "#8C8C8C"
+    assert veil_color("#5B21B6") == "#190933"  # 72 % más oscuro: la foto se ve, no se tiñe
+    assert veil_color("#FFFFFF") == "#474747"
     r, g, b = (int(veil_color("#5B21B6")[i : i + 2], 16) for i in (1, 3, 5))
     assert (r, g, b) < (0x5B, 0x21, 0xB6)  # más oscuro en cada canal
 
@@ -924,3 +927,141 @@ def test_a_failed_recompose_keeps_the_image_the_creative_already_had() -> None:
     rows = w.creatives.rows.values()
     assert {c["status"] for c in rows} == {"rendered"}  # nada pasó a «error»
     assert all(w.storage.objects[c["storage_path"]] == old[c["id"]] for c in rows)  # imagen intacta
+
+
+def test_pixabay_never_uses_a_photo_unrelated_to_the_scene() -> None:
+    """Una foto popular sin ninguna palabra de la escena en sus etiquetas (la piña en un anuncio
+    de escuela dominical) no se usa: mejor sin foto que una que no tiene que ver."""
+    pineapple = {**HIT, "id": 90, "tags": "pineapple, fruit, flat lay"}
+    with pytest.raises(ProviderRejected):
+        asyncio.run(pixabay([pineapple]).fetch(REQUEST))
+    assert asyncio.run(pixabay([pineapple, HIT]).fetch(REQUEST)).credit["id"] == 77
+
+
+def test_pixabay_searches_each_keyword_when_the_exact_search_finds_nothing() -> None:
+    queries: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/":
+            q = request.url.params["q"]
+            queries.append(q)
+            return httpx.Response(200, json={"hits": [HIT] if q == "notebook" else []})
+        return httpx.Response(200, content=b"img", headers={"content-type": "image/jpeg"})
+
+    provider = PixabayProvider(
+        "k", client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    )
+    assert asyncio.run(provider.fetch(REQUEST)).credit["id"] == 77
+    assert queries == ["desk notebook", "desk", "notebook"]
+
+
+# ───────────────────── revisión visual con IA del anuncio terminado ─────────────────────
+
+
+def reviewed_world(verdicts):
+    """Un anuncio `headline_bold` 4:5 con foto, compuesto con la revisión visual encendida."""
+    drafts = [draft("headline_bold")]
+    reviews = [CreativeReview(index=0, policy=green(), score=score())]
+    w = AdsWorld([CreativeDrafts(creatives=drafts), CreativeReviews(reviews=reviews)])
+    w.images_router = make_router(Fake("a"))[0]
+    build = w.services.ads
+    w.services.ads = lambda: replace(build(), images=w.images_router, review_visuals=True)
+    pick = [{"angle_id": "dolor", "avatar": avatar().name, "count": 1}]
+    response = w.client.post("/ads/batches", json=w.batch_body(picks=pick, ratios=["4x5"]))
+    assert response.status_code == 202, response.text
+    w.run_worker()
+    w.llm.responses.extend(verdicts)
+    return w, response.json()["batch_id"]
+
+
+def test_the_ai_looks_at_the_finished_ad_and_drops_a_photo_that_hurts_it() -> None:
+    w, batch_id = reviewed_world(
+        [
+            VisualVerdict(score=4, issues=["La foto no tiene que ver"], photo_hurts=True),
+            VisualVerdict(score=7, issues=[], photo_hurts=False),
+        ]
+    )
+    [creative] = render_all(w, batch_id)
+    assert creative["status"] == "rendered"
+    # Mira el PNG terminado (no solo el texto), con y sin la foto.
+    seen = [i for i in w.llm.images if i]
+    assert len(seen) == 2 and all(i[0].startswith(b"\x89PNG") for i in seen)
+    # Sin la foto se ve mejor: se queda sin ella (color de marca) y lo registra.
+    assert creative["image_provider"] is None and creative["base_image_path"] is None
+    assert creative["score_notes"]["visual"] == {"score": 7, "issues": []}
+
+
+def test_the_photo_stays_when_the_ad_looks_worse_without_it() -> None:
+    w, batch_id = reviewed_world(
+        [
+            VisualVerdict(score=6, issues=["Foto algo cargada"], photo_hurts=True),
+            VisualVerdict(score=5, issues=["Plano y genérico"], photo_hurts=False),
+        ]
+    )
+    [creative] = render_all(w, batch_id)
+    assert creative["image_provider"] == "a" and creative["base_image_path"]
+    assert creative["score_notes"]["visual"]["score"] == 6
+
+
+def test_a_failing_visual_review_never_stops_the_ad() -> None:
+    w, batch_id = reviewed_world([RuntimeError("sin créditos")] * 3)
+    [creative] = render_all(w, batch_id)
+    assert creative["status"] == "rendered" and creative["image_provider"] == "a"
+    assert "visual" not in (creative["score_notes"] or {})
+
+
+# ───────────────────── imágenes creadas por el usuario ─────────────────────
+
+
+def jpeg_upload(color=(200, 120, 40), size=(1200, 1500)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, "JPEG")
+    return out.getvalue()
+
+
+def test_the_image_pack_gives_pixabay_searches_and_a_quality_prompt_per_format() -> None:
+    w, batch_id = reviewed_world([])
+    render_all(w, batch_id)
+    data = w.client.get(f"/ads/batches/{batch_id}/image-prompts").json()
+    [item] = data["items"]
+    assert item["number"] == 1 and item["scene"] and item["keywords"]
+    assert all(p["url"].startswith("https://pixabay.com/images/search/") for p in item["pixabay"])
+    prompt = item["prompts"]["4x5"]
+    assert item["scene"] in prompt and "1080x1350" in prompt
+    assert "Do NOT include any text" in prompt  # sin texto: el titular lo pone la app
+    assert item["headline"] in data["text"] and prompt in data["text"]
+    # Solo el dueño.
+    other = AdsWorld()
+    assert other.client.get(f"/ads/batches/{batch_id}/image-prompts").status_code == 404
+
+
+def test_an_uploaded_image_becomes_the_background_of_every_format_without_ai() -> None:
+    w, batch_id = reviewed_world([])
+    w.services.ads = lambda build=w.services.ads: replace(build(), review_visuals=False)
+    [creative] = render_all(w, batch_id)
+    calls = len(w.llm.calls)
+    up = w.client.post("/cover-images", content=jpeg_upload())
+    assert up.status_code == 201, up.text
+    image_id = up.json()["image_id"]
+    r = w.client.put(f"/ads/creatives/{creative['id']}/image", json={"image_id": image_id})
+    assert r.status_code == 200, r.text
+    own = r.json()
+    assert own["image_provider"] == "own" and own["base_image_path"].endswith(f"{image_id}.jpg")
+    assert own["status"] == "rendered" and len(w.llm.calls) == calls  # sin IA
+    # Recomponer el lote (p. ej. «volver a buscar fotos») conserva la imagen propia.
+    w.client.post(f"/ads/batches/{batch_id}/render", json={"force": True})
+    w.run_worker()
+    again = w.client.get(f"/ads/batches/{batch_id}").json()["creatives"][0]
+    assert again["image_provider"] == "own"
+    # Volver a la foto automática.
+    back = w.client.put(f"/ads/creatives/{creative['id']}/image", json={"image_id": None}).json()
+    assert back["image_provider"] == "a"
+
+
+def test_only_your_own_uploaded_images_can_be_used() -> None:
+    w, batch_id = reviewed_world([])
+    [creative] = render_all(w, batch_id)
+    missing = w.client.put(
+        f"/ads/creatives/{creative['id']}/image", json={"image_id": str(uuid4())}
+    )
+    assert missing.status_code == 404

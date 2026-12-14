@@ -28,7 +28,7 @@ class CurrentUser:
 
 @lru_cache
 def _jwks_client(url: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(url, cache_keys=True, lifespan=3600)
+    return jwt.PyJWKClient(url, cache_keys=False, lifespan=3600)
 
 
 def decode_token(token: str, settings: Settings) -> dict:
@@ -47,7 +47,8 @@ def decode_token(token: str, settings: Settings) -> dict:
             key,
             algorithms=[alg],
             audience=AUDIENCE,
-            options={"require": ["exp", "sub"]},
+            issuer=settings.jwt_issuer,
+            options={"require": ["exp", "sub", "iss"]},
         )
     except jwt.PyJWTError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "token inválido") from exc
@@ -61,7 +62,11 @@ def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "falta token")
     claims = decode_token(credentials.credentials, settings)
     email = str(claims.get("email", "")).lower()
-    # Uso personal (D1): solo los emails permitidos usan la API.
-    if email not in settings.allowed_emails:
+    # No ampliar el acceso por accidente al añadir otro correo.
+    if not email or set(settings.allowed_emails) != {email}:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "usuario no autorizado")
-    return CurrentUser(id=UUID(claims["sub"]), email=email)
+    try:
+        user_id = UUID(claims["sub"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "token inválido") from exc
+    return CurrentUser(id=user_id, email=email)

@@ -14,6 +14,7 @@ from pathlib import Path
 import imageio_ffmpeg
 from PIL import Image
 
+from app.generators.bump_preview import inside_mockup
 from app.generators.mockups import Spine, cached_mockup
 from app.templates_engine.model import Template
 from app.video.audio import wav_bytes
@@ -45,6 +46,21 @@ class VideoResult:
     height: int
 
 
+def _trim(image: Image.Image, pad: int = 24) -> Image.Image:
+    box = image.getchannel("A").point(lambda a: 255 if a > 12 else 0).getbbox()
+    if not box:
+        return image
+    x0, y0, x1, y1 = box
+    return image.crop(
+        (
+            max(0, x0 - pad),
+            max(0, y0 - pad),
+            min(image.width, x1 + pad),
+            min(image.height, y1 + pad),
+        )
+    )
+
+
 def _scenes(
     script: VideoScript,
     product_name: str,
@@ -53,6 +69,8 @@ def _scenes(
     ratio: VideoRatio,
     cover_png: bytes | None,
     spine: Spine | None = None,
+    pages: Image.Image | None = None,
+    photo: Image.Image | None = None,
 ):
     pal = palette_from(template)
     fonts = fonts_from(template, templates_dir)
@@ -60,6 +78,14 @@ def _scenes(
     if cover_png:
         book = Image.open(io.BytesIO(cached_mockup("book", cover_png, spine))).convert("RGBA")
         bundle = Image.open(io.BytesIO(cached_mockup("bundle", cover_png, spine))).convert("RGBA")
+        if pages is not None:
+            # El cierre muestra el producto con su interior: el libro delante de sus páginas reales.
+            inside = inside_mockup(pages, cached_mockup("book", cover_png, spine))
+            bundle = Image.open(io.BytesIO(inside)).convert("RGBA")
+    # Los mockups traen mucho margen transparente (para la sombra): se recortan a lo que se ve,
+    # así el producto ocupa de verdad el espacio que le deja la escena.
+    book = _trim(book) if book is not None else None
+    bundle = _trim(bundle) if bundle is not None else None
     lay, scenes = build_scenes(
         script,
         product_name=product_name,
@@ -68,6 +94,7 @@ def _scenes(
         ratio=ratio,
         mockup_book=book,
         mockup_bundle=bundle,
+        photo=photo,
     )
     return pal, lay, scenes
 
@@ -82,11 +109,13 @@ def preview_frames(
     cover_png: bytes | None = None,
     seed: str = "preview",
     spine: Spine | None = None,
+    pages: Image.Image | None = None,
+    photo: Image.Image | None = None,
 ) -> list[Image.Image]:
     """Un cuadro por escena con todo ya en pantalla (t = dur − 0,4): para revisar a ojo que no
     haya textos cortados, glifos faltantes ni sombras recortadas antes del render completo."""
     pal, lay, scenes = _scenes(
-        script, product_name, template, templates_dir, ratio, cover_png, spine
+        script, product_name, template, templates_dir, ratio, cover_png, spine, pages, photo
     )
     base, shapes = background(lay, pal, seed)
     out, offset = [], 0.0
@@ -107,9 +136,11 @@ def render_video(
     cover_png: bytes | None = None,
     seed: str = "video",
     spine: Spine | None = None,
+    pages: Image.Image | None = None,
+    photo: Image.Image | None = None,
 ) -> VideoResult:
     pal, lay, scenes = _scenes(
-        script, product_name, template, templates_dir, ratio, cover_png, spine
+        script, product_name, template, templates_dir, ratio, cover_png, spine, pages, photo
     )
     events = timeline(scenes)
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()

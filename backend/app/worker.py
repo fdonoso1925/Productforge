@@ -14,8 +14,9 @@ from uuid import UUID
 from app.ads.jobs import AdDeps, run_ad_drive, run_ad_iterate, run_ad_plan, run_ad_render
 from app.ads.meta.jobs import run_ad_meta_publish, run_ad_meta_sync
 from app.config import get_settings
+from app.db.supabase import usage_scope
 from app.deps import Services, build_services
-from app.integrations.credentials import resolve_meta
+from app.integrations.credentials import CredentialsUnavailable, resolve_meta
 from app.pages.jobs import PageDeps, run_page_generate
 from app.pipeline.drive_sync import run_upload
 from app.pipeline.generate import PipelineDeps, run_generate
@@ -109,6 +110,8 @@ async def run_one(services: Services) -> bool:
     job = await services.jobs.claim()
     if job is None:
         return False
+    # El costo de IA de este job queda marcado con su lote o su página.
+    usage_scope.set({k: str(job[k]) for k in ("batch_id", "page_id") if job.get(k)})
     handler = HANDLERS.get(job["kind"])
     ad_handler = AD_HANDLERS.get(job["kind"])
     page_handler = PAGE_HANDLERS.get(job["kind"])
@@ -139,7 +142,11 @@ async def enqueue_meta_syncs(services: Services) -> int:
     """Encola la lectura de métricas de cada lote ya publicado en Meta (sin duplicar jobs)."""
     count = 0
     for batch in await services.ad_batches.list_published():
-        meta = await resolve_meta(services, UUID(batch["user_id"]))
+        try:
+            meta = await resolve_meta(services, UUID(batch["user_id"]))
+        except CredentialsUnavailable as exc:
+            logger.warning("%s", exc)
+            continue
         if meta is None or not meta.configured():
             continue
         if await services.jobs.active_for_batch(UUID(batch["id"])):

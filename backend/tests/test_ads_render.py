@@ -359,3 +359,120 @@ def test_lines_of_text_never_overlap_whatever_the_wrapping(
     c = copy(headline=headline, note=headline, subheadline="Registra cada pedido sin otra app")
     pdf, _ = compose(template, ratio, copy=c)
     assert overlapping(text_boxes(pdf)) == [], (template, ratio, headline)
+
+
+def test_pdfium_access_is_serialized_across_threads(monkeypatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from app.generators.render import pdf_document, pdf_page_count
+
+    started, opened = Event(), Event()
+
+    class Document:
+        def __init__(self, data):
+            if data == b"second":
+                opened.set()
+
+        def __len__(self):
+            return 1
+
+        def close(self):
+            pass
+
+    def count():
+        started.set()
+        return pdf_page_count(b"second")
+
+    monkeypatch.setattr(pdfium, "PdfDocument", Document)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with pdf_document(b"first"):
+            pending = pool.submit(count)
+            assert started.wait(5)
+            assert not opened.wait(0.1)
+        assert pending.result(timeout=5) == 1
+        assert opened.is_set()
+
+
+# ───────────────────────────── producto visible y textos que no se cortan ─────────────────────
+
+
+def test_prices_and_numbers_with_units_never_split_across_lines() -> None:
+    from app.ads.render import NBSP, keep_together
+
+    assert keep_together("por R$ 33,90 hoy") == f"por R${NBSP}33,90 hoy"
+    assert keep_together("US$ 5,90 o COP 20.000") == f"US${NBSP}5,90 o COP{NBSP}20.000"
+    assert keep_together("pronto em 30 minutos") == f"pronto em 30{NBSP}minutos"
+    assert keep_together("Plano 2026: guia") == "Plano 2026: guia"  # sin palabra después
+    marked = ads_render.highlight("Em *30 minutos* por R$ 10")
+    assert str(keep_together(marked)) == f"Em <mark>30{NBSP}minutos</mark> por R${NBSP}10"
+    pdf, _ = compose(copy=copy(subheadline="Todo el método por R$ 33,90 hoy"))
+    assert "33,90" in pdf_text(pdf)
+
+
+def test_text_templates_show_the_product_below_the_text_when_there_is_room() -> None:
+    from app.generators.mockups import render_mockup
+
+    book = render_mockup("book", mockup())
+
+    def images(pdf: bytes) -> int:
+        import pypdfium2.raw as pdfium_c
+
+        document = pdfium.PdfDocument(pdf)
+        try:
+            objects = document[0].get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE], max_depth=8)
+            return len(list(objects))
+        finally:
+            document.close()
+
+    for template in ("headline_bold", "checklist", "objection"):
+        definition = R.templates[template]
+        assert definition.shows_product and not definition.uses_mockup
+        for ratio in ("4x5", "9x16"):
+            bullets = ["Una", "Dos"] if template in ("objection", "checklist") else None
+            over = {"copy": copy(bullets=bullets, kicker="")} if bullets else {}
+            pdf, report = R.compose(
+                template_id=template,
+                ratio=ratio,
+                product_template=BOLD,
+                market="es-LATAM",
+                product_name="Bandeja Única",
+                mockup_png=book,
+                copy=over.get("copy", copy()),
+            )
+            assert report.outside == [] and report.shrink == 1.0, (template, ratio)
+            assert images(pdf) == 1, (template, ratio)
+        # sin lugar ni para el más chico, sale sin producto: nunca se achica el texto por él
+        long = copy(headline="Un titular bastante largo " * 3, bullets=["Una", "Dos", "Tres"])
+        pdf, report = R.compose(
+            template_id=template,
+            ratio="4x5",
+            product_template=BOLD,
+            market="es-LATAM",
+            product_name="Bandeja Única",
+            mockup_png=book,
+            copy=long,
+        )
+        assert report.outside == []
+        # el cuadrado no tiene lugar: sale sin producto y sin achicar el texto
+        pdf, report = R.compose(
+            template_id=template,
+            ratio="1x1",
+            product_template=BOLD,
+            market="es-LATAM",
+            product_name="Bandeja Única",
+            mockup_png=book,
+            copy=copy(bullets=["Una", "Dos"]),
+        )
+        assert images(pdf) == 0 and report.outside == []
+
+
+def test_the_inside_mockup_puts_the_book_in_front_of_its_real_pages() -> None:
+    from app.generators.bump_preview import inside_mockup, page_fan
+    from app.generators.mockups import render_mockup
+
+    pages = [Image.new("RGB", (600, 850), c) for c in ("white", "#eef", "#efe")]
+    png = inside_mockup(page_fan(pages), render_mockup("book", mockup()))
+    image = Image.open(io.BytesIO(png))
+    assert image.mode == "RGBA" and image.width > image.height * 0.8
+    assert image.getchannel("A").getbbox() == (0, 0, image.width, image.height)  # ya recortado

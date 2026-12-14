@@ -20,10 +20,15 @@ from app.video.engine import (
     SAFE,
     SCENES,
     SIZES,
+    WIPE,
+    background,
     build_scenes,
+    frame_at,
+    render_frames,
     timeline,
     visible_box,
 )
+from app.video.jobs import photo_source
 from app.video.render import preview_frames, probe_seconds, render_video
 from app.video.schemas import VideoBenefit, VideoScript
 from app.video.style import fonts_from, palette_from
@@ -287,3 +292,70 @@ def test_video_requests_are_validated_and_private() -> None:
     assert w.client.delete(f"/ads/videos/{video_id}").status_code == 204
     assert video_id not in w.videos.rows
     assert not [p for p in w.storage.objects if "/videos/" in p]  # se borran también los archivos
+
+
+# ───────────────────────────── video más dinámico ─────────────────────────────
+
+
+def test_the_video_takes_the_curated_photo_of_an_ad_with_the_same_angle() -> None:
+    video = {"angle": "dolor", "avatar": "Ana", "ratio": "9x16"}
+
+    def ad(angle, avatar, ratio, path, status="rendered"):
+        return {"angle": angle, "avatar": avatar, "ratio": ratio, "base_image_path": path,
+                "status": status}  # fmt: skip
+
+    creatives = [
+        ad("oferta", "Ana", "9x16", "otro-angulo.jpg"),
+        ad("dolor", "Luis", "9x16", "otro-avatar.jpg"),
+        ad("dolor", "Ana", "1x1", "cuadrada.jpg"),
+        ad("dolor", "Ana", "9x16", "descartada.jpg", status="discarded"),
+        ad("dolor", "Ana", "4x5", "la-buena.jpg"),
+        ad("dolor", "Ana", "9x16", None),
+    ]
+    assert photo_source(video, creatives) == "la-buena.jpg"
+    assert photo_source(video, creatives[:1]) is None  # ningún anuncio del ángulo: sin foto
+
+
+def test_with_a_photo_the_hook_and_the_close_show_it_with_a_slow_zoom() -> None:
+    photo = Image.radial_gradient("L").resize((800, 600)).convert("RGB")
+    pal = palette_from(BOLD)
+    lay, built = build_scenes(
+        script(), product_name="Bandeja Única", pal=pal, fonts=fonts_from(BOLD, TEMPLATES),
+        photo=photo,
+    )  # fmt: skip
+    assert [s.name for s in built if s.backdrop is not None] == ["hook", "cta"]
+    hook = built[0]
+    base, shapes = background(lay, pal, "s")
+    start = frame_at(lay, hook, 0.0, base, [], 0.0)
+    end = frame_at(lay, hook, hook.dur - 0.01, base, [], hook.dur)
+    corner = (0, lay.H - 120, 120, lay.H)  # sin texto: solo la foto
+    assert start.crop(corner).tobytes() != end.crop(corner).tobytes()  # la foto se acerca
+    plain = frame_at(lay, built[1], 1.0, base, [], 4.0)
+    assert plain.crop(corner).getcolors(1) is not None  # el resto conserva su fondo de color
+
+
+def test_scenes_change_behind_a_color_wipe() -> None:
+    lay, built = scenes()
+    pal = palette_from(BOLD)
+    frames = list(render_frames(lay, built, pal, "s"))
+    cut = round(SCENES[0][1] * FPS)  # primer cuadro de la escena 2
+    accent = Image.new("RGB", (1, 1), pal.accent).getpixel((0, 0))
+    covered = frames[cut - 1].convert("RGB")
+    share = sum(1 for p in covered.resize((54, 96)).get_flattened_data() if p == accent) / (54 * 96)
+    assert share > 0.8  # el panel tapa el cambio de escena
+    assert (
+        frames[cut + round(WIPE * FPS) + 2].convert("RGB").resize((54, 96)).getpixel((27, 90))
+        != accent
+    )  # y se va enseguida
+
+
+def test_the_product_breathes_without_growing_out_of_the_safe_zone() -> None:
+    lay, built = scenes()
+    floating = [el for s in built for el in s.elements if el.float_]
+    assert len(floating) == 2  # el libro de la solución y el pack del cierre
+    sol = built[2]
+    el = next(e for e in sol.elements if e.float_)
+    base, _ = background(lay, palette_from(BOLD), "s")
+    a = frame_at(lay, sol, el.start + 0.6, base, [], 0)
+    b = frame_at(lay, sol, el.start + 1.6, base, [], 0)
+    assert a.tobytes() != b.tobytes()  # se mueve

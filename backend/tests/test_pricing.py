@@ -123,7 +123,7 @@ def test_ads_with_a_price_show_the_base_price_struck_through() -> None:
         product_template=BOLD,
         market="es-LATAM",
     )
-    text = pdf_text(pdf)
+    text = pdf_text(pdf).replace("\xa0", " ")  # precio con espacio duro: no se corta
     assert "USD 49" in text and "USD 19" in text
 
 

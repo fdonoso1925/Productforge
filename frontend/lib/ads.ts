@@ -79,7 +79,12 @@ export type CreativeRow = {
   policy_status: PolicyStatus | null;
   policy_notes: { notes?: { rule: string; text: string }[]; rewrite?: string } | null;
   pre_score: number | null;
-  score_notes: { explanation?: string; improvement?: string } | null;
+  score_notes: {
+    explanation?: string;
+    improvement?: string;
+    /** Revisión visual con IA del anuncio compuesto (por formato). */
+    visual?: { score: number; issues: string[] };
+  } | null;
   status: "planned" | "rendered" | "error" | "discarded";
   version: number;
   filename: string;
@@ -226,6 +231,13 @@ export type MetaBatch = {
   campaign_id: string | null;
   synced_at: string | null;
   active_ads: number;
+  video_totals?: {
+    impressions: number;
+    clicks: number;
+    spend: number;
+    purchases: number;
+    revenue: number;
+  } | null;
   error: string | null;
 };
 

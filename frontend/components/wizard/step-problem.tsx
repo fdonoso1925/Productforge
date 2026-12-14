@@ -1,13 +1,14 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { once } from "@/lib/workflow";
 import { referenceKey } from "@/lib/reference";
 import { problemSchema } from "@/lib/schemas";
 import type { Problem } from "@/lib/types";
@@ -28,20 +29,24 @@ export function StepProblem({ state, update, nav }: StepProps) {
   const t = useTranslations("wizard.problem");
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const requested = useRef<string | null>(null);
+  const tw = useTranslations("workflow");
+  const scope = nav.draftKey;
   const loading = state.problems === null && !error;
 
-  // Pide los 5 problemas cuando faltan. El ref evita una segunda llamada (y su costo)
-  // si React monta el efecto dos veces en modo estricto.
   useEffect(() => {
-    const key = `${state.market}|${state.niche}|${referenceKey(state.reference)}|${attempt}`;
-    if (state.problems !== null || requested.current === key) return;
-    requested.current = key;
-    api.proposeProblems(state.niche, state.market, state.reference).then(
-      ({ problems }) => update({ problems, problem: problems[0] ?? null }),
-      (e) => setError(e instanceof Error ? e.message : String(e)),
+    if (state.problems !== null) return;
+    let active = true;
+    const key = JSON.stringify([scope, "problems", state.market, state.niche, referenceKey(state.reference)]);
+    once(key, () => api.proposeProblems(state.niche, state.market, state.reference)).then(
+      ({ problems }) => update(
+        { problems, problem: problems[0] ?? null },
+        (s) => !s.problems && s.niche === state.niche && s.market === state.market
+          && referenceKey(s.reference) === referenceKey(state.reference),
+      ),
+      (e) => { if (active) setError(e instanceof Error ? e.message : String(e)); },
     );
-  }, [state.problems, state.niche, state.market, state.reference, attempt, update]);
+    return () => { active = false; };
+  }, [scope, state.problems, state.niche, state.market, state.reference, attempt, update]);
 
   const load = () => {
     setError(null);
@@ -59,13 +64,13 @@ export function StepProblem({ state, update, nav }: StepProps) {
         <h2 className="text-xl font-semibold">{t("heading")}</h2>
         {state.problems && (
           <Button variant="ghost" size="sm" onClick={load} disabled={loading}>
-            {t("regenerate")}
+            {t("regenerate")} · IA
           </Button>
         )}
       </div>
 
       {loading && <Loading text={t("loading")} />}
-      {error && <ErrorBox message={error} onRetry={load} />}
+      {error && <ErrorBox message={error} onRetry={load} retryLabel={tw("retry")} />}
 
       {state.problems && !loading && (
         <div className="grid gap-3 md:grid-cols-2">

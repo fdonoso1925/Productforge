@@ -13,9 +13,8 @@ video → anuncio en pausa), con el presupuesto según `budget_mode`:
 Las campañas creadas antes se completan como se crearon: un solo conjunto (`adset_id`) o CBO con un
 conjunto por ángulo (`adset_ids` sin `structure`).
 
-`ad_meta_sync` copia el rendimiento diario de cada anuncio de imagen a `ad_results`
-(`source = 'meta'`); las métricas derivadas se siguen calculando de los totales. Las métricas de
-los anuncios de video todavía no se leen (`ad_results` cuelga de un creativo de imagen).
+Las imágenes se sincronizan en ad_results. Los videos se guardan por anuncio y día en
+el lote, separados porque ad_results exige una referencia a una imagen.
 """
 
 import asyncio
@@ -94,13 +93,15 @@ def publishable_video(video: dict) -> bool:
     )
 
 
-def angle_budgets(mode: str, daily_budget: float, angles: list[str]) -> dict[str, float | None]:
+def angle_budgets(
+    mode: str, daily_budget: float, angles: list[str], currency: str
+) -> dict[str, float | None]:
     """Presupuesto diario de cada conjunto: nada en CBO (lo lleva la campaña) y partes iguales
     del total en ABO."""
     if mode == "cbo" or not angles:
         return {a: None for a in angles}
-    share = round(daily_budget / len(angles), 2)
-    return {a: share for a in angles}
+    shares = structure.split_budget(daily_budget, len(angles), currency)
+    return dict(zip(angles, shares, strict=True))
 
 
 def publishable(creative: dict) -> bool:
@@ -117,13 +118,41 @@ async def run_ad_meta_publish(job: dict, deps: Any) -> None:
     meta: MetaClient | None = await resolve_meta(deps, user_id)
     if meta is None or not meta.configured():
         raise MetaError("Meta no está configurado")
-    payload = job["payload"]
+    payload = dict(job["payload"])
+    replace = payload.pop("replace_campaign_id", None)
     batch = await deps.batches.get(job["batch_id"], user_id)
-    state: dict = {**(batch.get("meta") or {}), **{k: payload[k] for k in payload}}
+    previous = batch.get("meta") or {}
     every = await deps.creatives.list_for_batch(batch["id"])
-    creatives = [c for c in every if publishable(c)]
     video_repo = getattr(deps, "videos", None)
     all_videos = await video_repo.list_for_batch(batch["id"]) if video_repo else []
+    if replace and previous.get("replacement_job") != str(job["id"]):
+        if previous.get("campaign_id") != replace:
+            raise MetaError("La campaña cambió. Revisa el lote antes de continuar.")
+        # Persistir los identificadores antes de limpiar las piezas. Un reintento
+        # puede continuar incluso si se interrumpe la limpieza.
+        history = list(previous.get("history", []))
+        history.append(
+            {
+                "state": {k: v for k, v in previous.items() if k != "history"},
+                "images": {r["id"]: r.get("meta") for r in every},
+                "videos": {r["id"]: r.get("meta") for r in all_videos},
+            }
+        )
+        previous = {"replacement_job": str(job["id"]), "history": history, "resetting": True}
+        await deps.batches.update(batch["id"], meta=previous)
+    if previous.get("resetting"):
+        for repo, rows, keys in (
+            (deps.creatives, every, ("image_hash",)),
+            (video_repo, all_videos, ("thumbnail_hash", "video_id")),
+        ):
+            for row in rows:
+                if row.get("meta"):
+                    keep = {k: v for k, v in row["meta"].items() if k in keys}
+                    await repo.update(row["id"], meta=keep)
+                    row["meta"] = keep
+        previous = {k: v for k, v in previous.items() if k != "resetting"}
+    state: dict = {**previous, **payload}
+    creatives = [c for c in every if publishable(c)]
     videos = [v for v in all_videos if publishable_video(v)]
     legacy = bool(state.get("adset_id")) and not state.get("adset_ids")
     # Campañas anteriores a la opción: un solo conjunto con su presupuesto (ABO).
@@ -145,6 +174,7 @@ async def run_ad_meta_publish(job: dict, deps: Any) -> None:
     try:
         # La moneda de la cuenta queda guardada para cruzar el gasto con las ventas de Hotmart.
         state["currency"] = await meta.currency()
+        shares = angle_budgets(mode, budget, angles, state["currency"]) if not legacy else {}
         if not state.get("campaign_id"):
             state["campaign_id"] = await meta.create_campaign(
                 f"ProductForge · {brief_name} · {today} · {mode.upper()}",
@@ -154,7 +184,7 @@ async def run_ad_meta_publish(job: dict, deps: Any) -> None:
             await deps.batches.update(batch["id"], meta=state)
         if not legacy:
             adsets: dict[str, str] = dict(state.get("adset_ids") or {})
-            for angle, share in angle_budgets(mode, budget, angles).items():
+            for angle, share in shares.items():
                 if angle in adsets:
                     continue
                 adsets[angle] = await meta.create_adset(
@@ -287,15 +317,15 @@ async def publish_split(
 
     brief_name = (batch.get("brief") or {}).get("product_name", "")
     today = datetime.now(UTC).date().isoformat()
-    budget = structure.campaign_budget(float(state["daily_budget"]), len(plan))
     try:
         state["currency"] = await meta.currency()
+        budgets = structure.split_budget(float(state["daily_budget"]), len(plan), state["currency"])
         for i, campaign in enumerate(plan, start=1):
             if not campaign.get("campaign_id"):
                 campaign["campaign_id"] = await meta.create_campaign(
                     f"ProductForge · {brief_name} · {today} · CBO {i}/{len(plan)}",
                     state["objective"],
-                    daily_budget=budget,
+                    daily_budget=budgets[i - 1],
                 )
                 state["campaign_id"] = state.get("campaign_id") or campaign["campaign_id"]
                 await deps.batches.update(batch["id"], meta=state)
@@ -452,22 +482,38 @@ async def run_ad_meta_sync(job: dict, deps: Any) -> None:
         for c in await deps.creatives.list_for_batch(batch["id"])
         if (c.get("meta") or {}).get("ad_id")
     ]
-    if not creatives:
-        return
     by_ad = {c["meta"]["ad_id"]: c for c in creatives}
+    repo = getattr(deps, "videos", None)
+    videos = await repo.list_for_batch(batch["id"]) if repo else []
+    video_ads = {v["meta"]["ad_id"]: v for v in videos if (v.get("meta") or {}).get("ad_id")}
+    ids = list(dict.fromkeys([*by_ad, *video_ads]))
+    if not ids:
+        return
     until = date.today()
-    since = until - timedelta(days=SYNC_DAYS_BACK)
-    rows = await meta.insights(list(by_ad), since.isoformat(), until.isoformat())
+    since = until - timedelta(days=SYNC_DAYS_BACK - 1)
+    rows = await meta.insights(ids, since.isoformat(), until.isoformat())
     results = [
         result_row(by_ad[r["ad_id"]], job["user_id"], r)
         for r in rows
         if r.get("ad_id") in by_ad and r.get("date_start")
     ]
-    await deps.results.upsert_many(results)
-    statuses = await meta.ad_statuses(list(by_ad))
+    if results:
+        await deps.results.upsert_many(results)
+    # Reemplazar la ventana completa hace idempotente la sincronización.
+    daily: dict[str, dict] = {key: {} for key in video_ads}
+    for raw in rows:
+        key = raw.get("ad_id")
+        if key in daily and key not in by_ad and raw.get("date_start"):
+            metrics = result_row(video_ads[key], job["user_id"], raw)
+            daily[key][metrics["day"]] = {
+                field: metrics[field]
+                for field in ("impressions", "clicks", "spend", "purchases", "revenue")
+            }
+    statuses = await meta.ad_statuses(ids)
     state = {
         **(batch.get("meta") or {}),
         "statuses": statuses,
+        "video_daily": daily,
         "synced_at": datetime.now(UTC).isoformat(),
     }
     await deps.batches.update(batch["id"], meta=state)

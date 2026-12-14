@@ -7,21 +7,27 @@ llama a la IA.
 """
 
 import asyncio
+import io
 import logging
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
+from PIL import Image
+
 from app.ads import rules
 from app.ads.images.base import ImageRequest
-from app.ads.images.router import ImageRouter, RoutedImage
+from app.ads.images.router import ImageRouter, RoutedImage, fit_image
 from app.ads.naming import creative_filename, storage_path
 from app.ads.render import AdRenderer, product_mockup
 from app.ads.repo import AdBatchRepo, AdCreativeRepo, AdProofRepo
 from app.ads.schemas import AdBrief, AdProof, Avatar, CreativeDraft, ImageCopy
 from app.ads.strategy import AdStrategyService, PlanStats
+from app.ads.strategy import visual_review as strategy_visual_review
 from app.db.supabase import JobRepo
+from app.generators import bump_preview
 from app.generators.mockups import Spine, cached_mockup
+from app.generators.render import pdf_page_to_png
 from app.pipeline.product_cover import book_spine, product_cover_png
 from app.storage.base import StorageProvider
 from app.templates_engine.model import Template, load_template
@@ -52,6 +58,10 @@ class AdDeps:
     videos: Any = None  # AdVideoRepo: videos de motion graphics del lote
     products: Any = None  # ProductRepo: la portada real del producto del lote
     settings: Any = None  # Settings: el motor de Lemo (opcional) lee de aquí su instalación
+    items: Any = None  # ItemRepo y FileRepo: las páginas reales del producto («lo que recibes»)
+    files: Any = None
+    # Revisión visual con IA de cada anuncio compuesto (cuesta IA: apagada en tests).
+    review_visuals: bool = False
 
 
 def failure_status(creative: dict) -> str:
@@ -203,6 +213,96 @@ def make_mockup(template: Template, batch: dict, brief: AdBrief) -> bytes:
 class BatchCover:
     png: bytes
     spine: Spine | None = None  # lomo del libro (tapa «Libro editorial»)
+    pages: Any = None  # PIL RGBA: páginas reales del producto principal en abanico (o None)
+    extras: Any = None  # PIL RGBA: portadas reales de los bonus y order bumps en abanico (o None)
+
+
+# Las páginas de un PDF no cambian mientras no se regenere la pieza: se dibujan una vez por
+# archivo (ruta + tamaño) y no en cada anuncio.
+_PAGES_CACHE: dict[tuple[str, int], Any] = {}
+
+
+async def product_pages(deps: AdDeps, product: dict) -> Any:
+    """El abanico con las 3 páginas más vistosas del PDF del producto principal. None si el
+    producto no tiene PDF (EPUB, planilla…) o si algo falla: el anuncio sale con la portada."""
+    if getattr(deps, "items", None) is None or getattr(deps, "files", None) is None:
+        return None
+    try:
+        items = await deps.items.list_for_product(UUID(str(product["id"])))
+        main = next((i for i in items if i.get("role") == "main"), None)
+        if not main:
+            return None
+        files = await deps.files.list_for_product(UUID(str(product["id"])))
+        pdf = next(
+            (
+                f
+                for f in files
+                if str(f.get("product_item_id")) == str(main["id"]) and f.get("file_type") == "pdf"
+            ),
+            None,
+        )
+        if not pdf:
+            return None
+        key = (pdf["storage_path"], int(pdf.get("size") or 0))
+        if key not in _PAGES_CACHE:
+            data = await deps.storage.download(pdf["storage_path"])
+            pages = await asyncio.to_thread(bump_preview.pdf_pages, data, main.get("format") or "")
+            _PAGES_CACHE.clear()  # uno a la vez: es grande y cada lote usa uno solo
+            _PAGES_CACHE[key] = (
+                await asyncio.to_thread(bump_preview.page_fan, pages) if pages else None
+            )
+        return _PAGES_CACHE[key]
+    except Exception:
+        logger.warning("no se pudieron leer las páginas del producto; se usa la portada")
+        return None
+
+
+_EXTRAS_CACHE: dict[tuple, Any] = {}
+EXTRA_ORDER = {"bonus": 0, "order_bump": 1}  # los regalos primero: son los que vende la oferta
+
+
+async def product_extras(deps: AdDeps, product: dict) -> Any:
+    """La primera página (la portada) de hasta 3 bonus y order bumps con PDF, en abanico: el
+    «todo lo que recibes» de los anuncios de oferta. None si no hay o si algo falla."""
+    if getattr(deps, "items", None) is None or getattr(deps, "files", None) is None:
+        return None
+    try:
+        product_id = UUID(str(product["id"]))
+        items = await deps.items.list_for_product(product_id)
+        extras = sorted(
+            (i for i in items if i.get("role") in EXTRA_ORDER),
+            key=lambda i: (EXTRA_ORDER[i["role"]], i.get("order") or 0),
+        )
+        files = await deps.files.list_for_product(product_id)
+        pdfs = []
+        for item in extras:
+            pdf = next(
+                (
+                    f
+                    for f in files
+                    if str(f.get("product_item_id")) == str(item["id"])
+                    and f.get("file_type") == "pdf"
+                ),
+                None,
+            )
+            if pdf:
+                pdfs.append(pdf)
+        pdfs = pdfs[:3]
+        if not pdfs:
+            return None
+        key = tuple((f["storage_path"], int(f.get("size") or 0)) for f in pdfs)
+        if key not in _EXTRAS_CACHE:
+            covers = []
+            for f in pdfs:
+                data = await deps.storage.download(f["storage_path"])
+                png = await asyncio.to_thread(pdf_page_to_png, data, 0, width=bump_preview.PAGE_W)
+                covers.append(Image.open(io.BytesIO(png)).convert("RGB"))
+            _EXTRAS_CACHE.clear()
+            _EXTRAS_CACHE[key] = await asyncio.to_thread(bump_preview.page_fan, covers)
+        return _EXTRAS_CACHE[key]
+    except Exception:
+        logger.warning("no se pudieron leer los bonus del producto; la oferta usa el pack")
+        return None
 
 
 async def batch_cover(deps: AdDeps, batch: dict, template: Template) -> BatchCover:
@@ -223,7 +323,9 @@ async def batch_cover(deps: AdDeps, batch: dict, template: Template) -> BatchCov
                     images=deps.images,
                 )
                 spine = await asyncio.to_thread(book_spine, deps.templates_dir, product)
-                return BatchCover(png=png, spine=spine)
+                pages = await product_pages(deps, product)
+                extras = await product_extras(deps, product)
+                return BatchCover(png=png, spine=spine, pages=pages, extras=extras)
         except Exception:
             logger.warning("no se pudo armar la portada del producto; se usa la simple")
     png = await asyncio.to_thread(make_mockup, template, batch, batch_brief(batch))
@@ -256,18 +358,32 @@ def compose_png(
     bg_jpeg: bytes | None = None,
     hires: bool = False,
     spine: Spine | None = None,
+    pages: Any = None,
+    extras: Any = None,
 ) -> bytes:
     """PNG del creativo. Es CPU (WeasyPrint + pdfium): se llama desde un hilo.
 
     `mockup` es la portada plana del producto; aquí se convierte en el mockup realista que toca
     al ángulo del creativo (libro, tablet o pack)."""
+    cover_png = mockup
     draft = draft_of(creative)
     image: ImageCopy = draft.image
     # El precio normal tachado lo pone el código, con las palabras del usuario (nunca la IA).
     base = brief.base_price_text.strip() if image.price_text.strip() else ""
     image = image.model_copy(update={"base_price_text": base})
-    if mockup and renderer.templates[creative["template_id"]].uses_mockup:
-        mockup = cached_mockup(mockup_kind(creative), mockup, spine)
+    definition = renderer.templates[creative["template_id"]]
+    wants_mockup = definition.uses_mockup or definition.shows_product
+    if mockup and wants_mockup:
+        kind = mockup_kind(creative)
+        mockup = cached_mockup(kind, mockup, spine)
+        if kind == "bundle" and extras is not None:
+            # La oferta muestra el paquete completo: el libro delante de sus bonus y order bumps.
+            mockup = bump_preview.inside_mockup(
+                extras, cached_mockup("book", cover_png, spine), book_share=0.95
+            )
+        elif pages is not None and definition.uses_mockup and kind != "bundle":
+            # «Lo que recibes»: el libro delante de sus páginas reales.
+            mockup = bump_preview.inside_mockup(pages, cached_mockup("book", cover_png, spine))
     return renderer.render(
         template_id=creative["template_id"],
         copy=image,
@@ -275,7 +391,7 @@ def compose_png(
         product_template=template,
         market=market,
         product_name=brief.product_name,
-        mockup_png=mockup if renderer.templates[creative["template_id"]].uses_mockup else None,
+        mockup_png=mockup if wants_mockup else None,
         bg_jpeg=bg_jpeg,
         hires=hires,
     )
@@ -287,12 +403,19 @@ def creative_path(renderer: AdRenderer, creative: dict, user_id: str, batch_id: 
     )
 
 
-def image_request(creative: dict, draft: CreativeDraft, niche: str) -> ImageRequest:
+def image_request(
+    creative: dict, draft: CreativeDraft, niche: str, product_name: str = ""
+) -> ImageRequest:
+    """La foto de fondo del anuncio. `curate`: un modelo pequeño lee la escena y las etiquetas de
+    las candidatas y elige la que de verdad la muestra (o ninguna), como en las fotos del ebook;
+    sin él, una búsqueda por palabras sueltas trae fotos populares que no tienen que ver."""
     return ImageRequest(
         prompt=draft.scene,
         keywords=tuple(draft.stock_keywords),
         aspect=creative["ratio"].replace("x", ":"),
         sensitive=rules.is_sensitive(niche),
+        curate=True,
+        context=f"background photo of a Meta ad for «{product_name}» (niche: {niche})",
     )
 
 
@@ -338,23 +461,46 @@ async def render_creative(
     routed: RoutedImage | None = None
     definition = deps.renderer.templates[creative["template_id"]]
     draft = draft_of(creative)
-    if deps.images and definition.supports_image and (draft.scene.strip() or draft.stock_keywords):
+    if creative.get("image_provider") == OWN and creative.get("base_image_path"):
+        routed = await own_image(deps, creative)  # la imagen que subió el usuario manda
+    elif (
+        deps.images and definition.supports_image and (draft.scene.strip() or draft.stock_keywords)
+    ):
         routed = await deps.images.get(
-            user_id=user_id, request=image_request(creative, draft, batch["niche"])
+            user_id=user_id,
+            request=image_request(creative, draft, batch["niche"], brief.product_name),
         )
     if routed is None and definition.uses_image:
         await switch_to_fallback(deps, batch, creative)
-    png = await asyncio.to_thread(
-        compose_png,
-        deps.renderer,
-        creative,
-        template=template,
-        brief=brief,
-        market=batch["market"],
-        mockup=mockup.png if mockup else None,
-        bg_jpeg=routed.jpeg if routed else None,
-        spine=mockup.spine if mockup else None,
-    )
+
+    def compose(photo: RoutedImage | None) -> bytes:
+        return compose_png(
+            deps.renderer,
+            creative,
+            template=template,
+            brief=brief,
+            market=batch["market"],
+            mockup=mockup.png if mockup else None,
+            bg_jpeg=photo.jpeg if photo else None,
+            spine=mockup.spine if mockup else None,
+            pages=mockup.pages if mockup else None,
+            extras=mockup.extras if mockup else None,
+        )
+
+    png = await asyncio.to_thread(compose, routed)
+    verdict = await review_visual(deps, batch, creative, png) if deps.review_visuals else None
+    own = routed is not None and routed.provider == OWN  # la foto del usuario no se quita
+    if verdict and verdict.photo_hurts and routed and not own and not definition.uses_image:
+        # La foto no tiene que ver o tapa el texto: se prueba con el color de marca y se queda
+        # la versión que el revisor ve mejor.
+        plain = await asyncio.to_thread(compose, None)
+        second = await review_visual(deps, batch, creative, plain)
+        if second is None or second.score >= verdict.score:
+            png, verdict, routed = plain, second or verdict, None
+    if verdict is not None:
+        notes = dict(creative.get("score_notes") or {})
+        notes["visual"] = verdict.model_dump(mode="json", exclude={"photo_hurts"})
+        await deps.creatives.update(creative["id"], score_notes=notes)
     path = creative_path(deps.renderer, creative, batch["user_id"], batch["id"])
     await deps.storage.upload(path, png, PNG)
     await deps.creatives.update(
@@ -369,8 +515,44 @@ async def render_creative(
     return path
 
 
+OWN = "own"  # `image_provider` de una imagen subida por el usuario
+
+
+async def own_image(deps: AdDeps, creative: dict) -> RoutedImage | None:
+    """La imagen propia recortada al formato del anuncio; si ya no está, sale sin ella."""
+    path = creative["base_image_path"]
+    try:
+        data = await deps.storage.download(path)
+        jpeg = await asyncio.to_thread(fit_image, data, creative["ratio"].replace("x", ":"))
+    except Exception:
+        logger.warning("creativo %s: no se pudo usar la imagen propia", creative["id"])
+        return None
+    return RoutedImage(jpeg=jpeg, provider=OWN, credit={}, storage_path=path)
+
+
+async def review_visual(deps: AdDeps, batch: dict, creative: dict, png: bytes):
+    """Revisión visual del anuncio (accesoria): si falla, el anuncio sale igual."""
+    try:
+        return await strategy_visual_review(
+            deps.strategy,
+            user_id=UUID(batch["user_id"]),
+            brief=batch_brief(batch),
+            png=png,
+            ratio=creative["ratio"],
+            template=creative["template_id"],
+            copy=draft_of(creative).image.model_dump(mode="json", exclude_defaults=True),
+        )
+    except Exception:
+        logger.warning("no se pudo revisar a ojo el creativo %s", creative["id"])
+        return None
+
+
 def needs_mockup(deps: AdDeps, creatives: list[dict]) -> bool:
-    return any(deps.renderer.templates[c["template_id"]].uses_mockup for c in creatives)
+    return any(
+        deps.renderer.templates[c["template_id"]].uses_mockup
+        or deps.renderer.templates[c["template_id"]].shows_product
+        for c in creatives
+    )
 
 
 async def run_ad_render(job: dict, deps: AdDeps) -> None:

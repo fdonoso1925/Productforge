@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from cryptography.fernet import InvalidToken
 
 from app.ads.meta.client import MetaClient
 from app.config import Settings
@@ -49,6 +50,14 @@ FIELDS: dict[str, tuple[Field, ...]] = {
         Field("basic", True, False, "HOTMART_BASIC"),
     ),
 }
+
+
+class CredentialsUnavailable(RuntimeError):
+    def __init__(self, provider: str):
+        super().__init__(
+            f"No se pueden leer las credenciales de {provider}. "
+            "Revisa la clave de cifrado antes de continuar. Se conservaron los datos."
+        )
 
 
 class InvalidCredentials(ValueError):
@@ -152,16 +161,23 @@ class CredentialStore:
         }
 
     async def saved(self, user_id: UUID, provider: str) -> dict[str, str]:
-        if self._cipher is None:
-            return {}
         blob = await self._repo.get(user_id, provider)
         if blob is None:
             return {}
+        if self._cipher is None:
+            raise CredentialsUnavailable(provider)
         try:
             data = json.loads(self._cipher.decrypt(blob))
-        except Exception:  # clave cambiada o dato dañado: se trata como «sin guardar»
-            return {}
-        return {k: str(v) for k, v in data.items() if isinstance(v, str)}
+        except (InvalidToken, ValueError, TypeError) as exc:
+            raise CredentialsUnavailable(provider) from exc
+        keys = {field.key for field in FIELDS[provider]}
+        if (
+            not isinstance(data, dict)
+            or not data
+            or not all(k in keys and isinstance(v, str) and v.strip() for k, v in data.items())
+        ):
+            raise CredentialsUnavailable(provider)
+        return data
 
     async def effective(self, user_id: UUID, provider: str) -> dict[str, str]:
         merged = self._env(provider)
@@ -173,6 +189,8 @@ class CredentialStore:
         if self._cipher is None:
             raise InvalidCredentials("falta TOKEN_ENCRYPTION_KEY en el backend")
         merged = {**await self.saved(user_id, provider), **validate(provider, values)}
+        if not merged:
+            raise InvalidCredentials("Introduce al menos un campo de conexión.")
         await self._repo.save(user_id, provider, self._cipher.encrypt(json.dumps(merged)))
         self._clients.pop((str(user_id), provider), None)
 
@@ -208,9 +226,10 @@ class CredentialStore:
 
     async def meta_client(self, user_id: UUID) -> MetaClient | None:
         """Cliente con lo guardado (y el entorno de respaldo); None si no se guardó nada."""
-        if not await self.saved(user_id, "meta"):
+        saved = await self.saved(user_id, "meta")
+        if not saved:
             return None
-        v = await self.effective(user_id, "meta")
+        v = {**self._env("meta"), **saved}
         return self._cached(
             user_id,
             "meta",
@@ -226,9 +245,10 @@ class CredentialStore:
         )
 
     async def hotmart_client(self, user_id: UUID) -> HotmartClient | None:
-        if not await self.saved(user_id, "hotmart"):
+        saved = await self.saved(user_id, "hotmart")
+        if not saved:
             return None
-        v = await self.effective(user_id, "hotmart")
+        v = {**self._env("hotmart"), **saved}
         return self._cached(
             user_id,
             "hotmart",

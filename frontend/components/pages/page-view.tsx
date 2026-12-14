@@ -4,6 +4,7 @@ import { Copy, Download, ExternalLink, Monitor, Pencil, RefreshCw, Smartphone, T
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { DetailHero } from "@/components/library/detail-hero";
+import { formatUsd, useAiCost } from "@/lib/ai-cost";
 import { ConfirmButton } from "@/components/product/confirm-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,7 @@ export function PageView({ pageId }: { pageId: string }) {
   const [html, setHtml] = useState<string | null>(null);
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const [editing, setEditing] = useState(false);
+  const aiCost = useAiCost("page_id", pageId, page?.updated_at ?? "");
   const [draft, setDraft] = useState<PageContent | null>(null);
   const [checkout, setCheckout] = useState("");
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
@@ -153,6 +155,7 @@ export function PageView({ pageId }: { pageId: string }) {
         stats={[
           { value: String(page.brief.deliverables.length), label: td("deliverables") },
           { value: page.template_id, label: td("template") },
+          ...(aiCost ? [{ value: formatUsd(aiCost), label: td("aiCost") }] : []),
           {
             value: new Intl.DateTimeFormat(locale === "pt" ? "pt-BR" : "es", { dateStyle: "medium" }).format(new Date(page.updated_at)),
             label: td("updated"),

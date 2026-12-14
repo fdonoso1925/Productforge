@@ -5,6 +5,9 @@ que cada consulta que nace de un request filtra o fija `user_id` explícitamente
 usuario del JWT.
 """
 
+import logging
+from contextvars import ContextVar
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -15,6 +18,8 @@ from app.content.schemas import PackageOutline, PackageRequest
 from app.storage.crypto import from_bytea, to_bytea
 
 Row = dict[str, Any]
+
+logger = logging.getLogger("productforge.db")
 
 
 class NotFound(Exception):
@@ -297,6 +302,10 @@ class JobRepo:
         return rows[0] if rows else None
 
     async def update(self, job_id: UUID | str, **values: Any) -> None:
+        if "progress" in values and "locked_at" not in values:
+            # Latido: un job que sigue avanzando no es un job colgado (claim_job retoma los que
+            # llevan 15 min sin moverse). Con Opus una pieza larga puede tardar varios minutos.
+            values["locked_at"] = datetime.now(UTC).isoformat()
         await self._db.update("jobs", values, id=eq(job_id))
 
     async def active_for_product(self, product_id: UUID, kind: str | None = None) -> list[Row]:
@@ -315,24 +324,36 @@ class JobRepo:
         return await self._db.select("jobs", page_id=eq(page_id), status="in.(queued,running)")
 
 
+# Lote de anuncios o página de ventas del job en curso (lo fija el worker): cada llamada a la IA
+# queda marcada con lo que la originó, sin pasar el id por todas las funciones.
+usage_scope: ContextVar[dict[str, str] | None] = ContextVar("usage_scope", default=None)
+
+
 class UsageRepo:
     def __init__(self, db: SupabaseRest) -> None:
         self._db = db
+        self._scoped = True  # False si la base aún no tiene las columnas (migración sin aplicar)
 
     async def record(self, user_id: UUID, product_id: UUID | None, usage: CallUsage) -> None:
-        await self._db.insert(
-            "ai_usage",
-            {
-                "user_id": str(user_id),
-                "product_id": str(product_id) if product_id else None,
-                "model": usage.model,
-                "input_tokens": usage.input_tokens
-                + usage.cache_read_tokens
-                + usage.cache_write_tokens,
-                "output_tokens": usage.output_tokens,
-                "cost_usd": round(usage.cost_usd, 5),
-            },
-        )
+        row = {
+            "user_id": str(user_id),
+            "product_id": str(product_id) if product_id else None,
+            "model": usage.model,
+            "input_tokens": usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens,
+            "output_tokens": usage.output_tokens,
+            "cost_usd": round(usage.cost_usd, 5),
+        }
+        scope = usage_scope.get()
+        if scope and self._scoped:
+            try:
+                await self._db.insert("ai_usage", {**row, **scope})
+                return
+            except Exception:
+                # Sin la migración `ai_usage_scope` la columna no existe: se registra igual, sin
+                # el lote ni la página (el costo nunca se pierde).
+                logger.warning("ai_usage sin batch_id/page_id: falta aplicar la migración")
+                self._scoped = False
+        await self._db.insert("ai_usage", row)
 
 
 class ConnectionRepo:

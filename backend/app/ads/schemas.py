@@ -169,3 +169,11 @@ class CreativeReview(BaseModel):
 
 class CreativeReviews(BaseModel):
     reviews: list[CreativeReview]
+
+
+class VisualVerdict(BaseModel):
+    """Lo que ve un director de arte en el anuncio TERMINADO (la IA mira el PNG)."""
+
+    score: int = Field(ge=1, le=10, description="7 o más = se puede publicar tal cual")
+    issues: list[str] = Field(default_factory=list, description="hasta 3 problemas concretos")
+    photo_hurts: bool = Field(description="la foto de fondo es ajena al nicho o estorba")

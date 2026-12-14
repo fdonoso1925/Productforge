@@ -1,9 +1,11 @@
 import asyncio
+import json
 import logging
 from io import BytesIO
 from typing import Annotated, Literal
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -24,6 +26,7 @@ from app.generators.hotmart_image import SIZE as HOTMART_SIZE
 from app.generators.hotmart_text import bump_description
 from app.generators.mockups import MOCKUP_KINDS, render_mockup
 from app.pipeline.generate import package_request
+from app.pipeline.package import review_path
 from app.pipeline.product_cover import book_spine, product_cover_png
 from app.pipeline.remodel import apply_formats, plan_remodel
 from app.security import ai_rate_limit, work_rate_limit
@@ -293,6 +296,22 @@ async def main_cover_png(services, product: dict, user_id: UUID) -> bytes:
         storage=services.storage,
         images=getattr(services, "ad_images", None),
     )
+
+
+@router.get("/{product_id}/reviews")
+async def piece_reviews(product_id: UUID, user: User, services: ServicesDep) -> dict[str, dict]:
+    """Lo que dijo el editor jefe (IA que mira el PDF) de cada pieza: nota, problemas y si se
+    reescribió. Las piezas sin revisión no aparecen."""
+    await owned_product(services, product_id, user)
+    base = f"{user.id}/{product_id}"
+    out: dict[str, dict] = {}
+    for item in await services.items.list_for_product(product_id):
+        try:
+            raw = await services.storage.download(review_path(base, item["id"]))
+            out[str(item["id"])] = json.loads(raw)
+        except Exception:  # noqa: S112 — sin revisión (pieza vieja, EPUB, planilla…)
+            continue
+    return out
 
 
 @router.get("/{product_id}/mockups")
@@ -601,8 +620,12 @@ async def set_card_image(
     source = f"{user.id}/{product_id}/hotmart/imagen-{body.variant}.jpg"
     try:
         data = await services.storage.download(source)
-    except Exception:
+    except (FileNotFoundError, KeyError):
         raise unprocessable("primero crea la imagen para Hotmart") from None
+    except httpx.HTTPError as exc:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+            raise unprocessable("primero crea la imagen para Hotmart") from None
+        raise HTTPException(503, "No se pudo descargar la imagen. Vuelve a intentarlo.") from exc
     path = card_path(user.id, product_id)
     await services.storage.upload(path, data, "image/jpeg")
     return CardImageOut(url=await services.storage.signed_url(path, CARD_URL_SECONDS))
