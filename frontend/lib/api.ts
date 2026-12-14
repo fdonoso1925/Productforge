@@ -245,6 +245,16 @@ export const api = {
     body: { image?: ImageCopy; ad?: AdCopy; stock_keywords?: string[]; scene?: string },
   ) =>
     call<CreativeRow>(`/ads/creatives/${creativeId}`, { method: "PUT", body: JSON.stringify(body) }),
+  /** Paquete de imágenes para crear por tu cuenta (Pixabay + prompt de calidad). Sin IA. */
+  adsImagePrompts: (batchId: string) => call<ImagePack>(`/ads/batches/${batchId}/image-prompts`),
+  /** Imagen propia (subida con uploadCoverImage) de fondo en todos los formatos; null = foto automática. */
+  adsSetImage: (creativeId: string, imageId: string | null) =>
+    call<CreativeRow>(`/ads/creatives/${creativeId}/image`, {
+      method: "PUT",
+      body: JSON.stringify({ image_id: imageId }),
+    }),
+  /** Nota del editor jefe (IA que mira el PDF) por pieza; las piezas sin revisión no vienen. */
+  pieceReviews: (productId: string) => call<Record<string, PieceReviewRecord>>(`/products/${productId}/reviews`),
   adsRenderOne: (creativeId: string) =>
     call<CreativeRow>(`/ads/creatives/${creativeId}/render`, { method: "POST" }),
   adsDiscard: (creativeId: string) =>
@@ -385,4 +395,27 @@ export const api = {
     return response.json();
   },
   previewUrl: (templateId: string) => `${env.apiUrl}/templates/${templateId}/preview.png`,
+};
+
+export type ImagePackItem = {
+  number: number;
+  group_id: string;
+  creative_ids: Record<string, string>;
+  angle: string;
+  headline: string;
+  scene: string;
+  keywords: string[];
+  own_image: boolean;
+  pixabay: { keyword: string; url: string }[];
+  prompts: Record<string, string>;
+};
+
+export type ImagePack = { items: ImagePackItem[]; text: string };
+
+export type PieceReview = { score: number; issues: string[]; rewrite_instructions: string };
+export type PieceReviewRecord = {
+  first: PieceReview;
+  second?: PieceReview;
+  rewritten: boolean;
+  final_score: number;
 };

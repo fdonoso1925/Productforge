@@ -6,8 +6,11 @@ anuncio para Ads Manager se toma de un creativo ya revisado del mismo ángulo cu
 """
 
 import asyncio
+import io
 import logging
 from uuid import UUID
+
+from PIL import Image
 
 from app.ads import rules as ad_rules
 from app.ads.jobs import AdDeps, batch_avatars, batch_brief, batch_cover, proofs_from_rows
@@ -43,6 +46,45 @@ def ad_copy_for(video: dict, creatives: list[dict], script: VideoScript, brief: 
         description=script.benefits_title[: ad_rules.DESCRIPTION_MAX],
         cta="LEARN_MORE",
     ).model_dump(mode="json")
+
+
+RATIO_PREFERENCE = {"9x16": ("9x16", "4x5", "1x1"), "4x5": ("4x5", "1x1", "9x16")}
+
+
+def photo_source(video: dict, creatives: list[dict]) -> str | None:
+    """La foto de fondo del video: la de un anuncio del mismo ángulo (ya curada para el nicho),
+    del mismo avatar si se puede y en el formato más parecido. Ninguna = sin foto."""
+    usable = [
+        c
+        for c in creatives
+        if c.get("base_image_path")
+        and c.get("status") != "discarded"
+        and c["angle"] == video["angle"]
+    ]
+    if not usable:
+        return None
+    order = RATIO_PREFERENCE.get(video["ratio"], ())
+
+    def rank(c: dict) -> tuple[int, int]:
+        ratio = order.index(c["ratio"]) if c["ratio"] in order else len(order)
+        return (0 if c["avatar"] == video["avatar"] else 1, ratio)
+
+    return min(usable, key=rank)["base_image_path"]
+
+
+async def video_photo(deps: AdDeps, video: dict, creatives: list[dict]) -> Image.Image | None:
+    """Accesoria: si no se puede bajar, el video sale con el fondo de color."""
+    path = photo_source(video, creatives)
+    if path is None:
+        return None
+    try:
+        data = await deps.storage.download(path)
+        image = Image.open(io.BytesIO(data))
+        image.load()
+        return image
+    except Exception:
+        logger.warning("video %s: no se pudo usar la foto de fondo", video["id"])
+        return None
 
 
 def avatar_named(batch: dict, name: str) -> Avatar:
@@ -118,6 +160,8 @@ async def run_ad_video(job: dict, deps: AdDeps) -> None:
                     cover_png=cover.png,
                     seed=str(video["id"]),
                     spine=cover.spine,
+                    pages=cover.pages,
+                    photo=await video_photo(deps, video, creatives),
                 )
         path = video_path(batch["user_id"], batch["id"], video["filename"])
         thumb = path.removesuffix(".mp4") + ".png"

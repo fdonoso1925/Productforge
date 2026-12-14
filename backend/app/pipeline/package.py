@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from app.ads import rules as ad_rules
 from app.ads.images.base import ImageRequest
-from app.content.engines import ContentService
+from app.content.engines import QUALITY_MIN, ContentService, PieceReview
 from app.content.schemas import (
     FORMAT_SCHEMAS,
     CommercialSheet,
@@ -35,6 +35,7 @@ from app.generators.base import slugify
 from app.generators.commercial import commercial_files
 from app.generators.cover import art_for_piece, image_path, stored_spec, veil_for
 from app.generators.cover_image import data_uri
+from app.generators.render import pdf_page_count, pdf_page_to_png
 from app.pipeline.uploads import UploadQueue
 from app.storage.base import StorageProvider, SyncTarget
 from app.templates_engine.model import load_template
@@ -62,6 +63,8 @@ class PipelineDeps:
     uploads: UploadQueue | None = None
     # Fotos de stock para abrir capítulos (ImageRouter de los anuncios). None = sin fotos.
     images: Any = None
+    # Revisión del editor jefe (IA que mira el PDF) y una reescritura si la nota es baja.
+    review_pieces: bool = False
 
 
 @dataclass
@@ -129,6 +132,26 @@ async def cover_photo_uri(router: Any, user_id: UUID, item: ItemOutline, niche: 
         logger.warning("no se pudo traer la foto de portada de «%s»", item.title)
         return ""
     return data_uri(image.jpeg) if image is not None else ""
+
+
+REVIEW_PAGES = 6  # portada + 5 páginas repartidas: lo que mira el editor jefe
+
+
+def review_path(base: str, item_id: str) -> str:
+    """Informe del editor jefe de una pieza (no es un archivo del paquete: no va al ZIP)."""
+    return f"{base}/reviews/{item_id}.json"
+
+
+def review_pages(pdf: bytes) -> list[bytes]:
+    """Portada y páginas repartidas por todo el PDF, a 800 px de ancho."""
+    count = pdf_page_count(pdf)
+    if count <= REVIEW_PAGES:
+        picks = list(range(count))
+    else:
+        step = (count - 1) / (REVIEW_PAGES - 1)
+        picks = sorted({0, *(round(1 + i * step) for i in range(REVIEW_PAGES - 1))})
+        picks = [p for p in picks if p < count][:REVIEW_PAGES]
+    return [pdf_page_to_png(pdf, p, width=800) for p in picks]
 
 
 def build_zip(entries: list[tuple[str, bytes]]) -> bytes:
@@ -264,19 +287,93 @@ class PackageBuilder:
                 content = FORMAT_SCHEMAS[Format(item.format)].model_validate(row["content"])
             except ValidationError:
                 content = None  # el contenido guardado no sirve para este formato
+        generated = content is None
         if content is None:
-            content = await self.deps.content.generate_item(
+            content = await self.write(row, item)
+        files = await self.render_files(row, item, content)
+        if generated and getattr(self.deps, "review_pieces", False):
+            files = await self.improve(row, item, content, files)
+        return files
+
+    async def write(self, row: dict, item: ItemOutline, review: list[str] | None = None):
+        """Contenido nuevo con IA (con las observaciones del editor, si las hay) y guardado."""
+        content = await self.deps.content.generate_item(
+            user_id=self.user_id,
+            product_id=self.product_id,
+            request=self.request,
+            outline=self.outline,
+            item=item,
+            **({"review": review} if review else {}),
+        )
+        await self.deps.items.update(
+            row["id"],
+            content=content.model_dump(mode="json"),
+            content_hash=content_hash(content),
+        )
+        return content
+
+    async def review(self, item: ItemOutline, files: list[FileArtifact]) -> PieceReview | None:
+        """El editor jefe mira la portada y páginas del PDF. Accesorio: si falla, None."""
+        pdf = next((f for f in files if f.file_type == "pdf"), None)
+        if pdf is None:
+            return None
+        try:
+            pages = await asyncio.to_thread(review_pages, pdf.content)
+            return await self.deps.content.review_piece(
                 user_id=self.user_id,
                 product_id=self.product_id,
                 request=self.request,
-                outline=self.outline,
                 item=item,
+                pages=pages,
             )
-            await self.deps.items.update(
-                row["id"],
-                content=content.model_dump(mode="json"),
-                content_hash=content_hash(content),
+        except Exception:
+            logger.warning("no se pudo revisar la pieza «%s»", item.title)
+            return None
+
+    async def improve(
+        self, row: dict, item: ItemOutline, content: Any, files: list[FileArtifact]
+    ) -> list[FileArtifact]:
+        """Si el editor la califica bajo, se reescribe UNA vez con sus observaciones y se queda
+        la versión mejor calificada. El informe se guarda junto a la pieza."""
+        first = await self.review(item, files)
+        if first is None:
+            return files
+        record: dict[str, Any] = {"first": first.model_dump(mode="json"), "rewritten": False}
+        final = first
+        if first.score < QUALITY_MIN:
+            try:
+                notes = [*first.issues, first.rewrite_instructions]
+                rewritten = await self.write(row, item, review=[n for n in notes if n.strip()])
+                second_files = await self.render_files(row, item, rewritten)
+                second = await self.review(item, second_files)
+                if second is not None and second.score >= first.score:
+                    files, final = second_files, second
+                    record.update(second=second.model_dump(mode="json"), rewritten=True)
+                else:
+                    # La reescritura no mejoró: vuelve el contenido de la primera versión.
+                    await self.deps.items.update(
+                        row["id"],
+                        content=content.model_dump(mode="json"),
+                        content_hash=content_hash(content),
+                    )
+            except Exception:
+                logger.warning("no se pudo reescribir la pieza «%s»", item.title)
+        record["final_score"] = final.score
+        self.progress.logs.append(
+            f"{item.title}: {first.score}/10"
+            + (f" → {final.score}/10 (reescrita)" if record["rewritten"] else "")
+        )
+        try:
+            await self.deps.storage.upload(
+                review_path(self.base, row["id"]),
+                json.dumps(record, ensure_ascii=False).encode(),
+                "application/json",
             )
+        except Exception:
+            logger.warning("no se pudo guardar la revisión de «%s»", item.title)
+        return files
+
+    async def render_files(self, row: dict, item: ItemOutline, content: Any) -> list[FileArtifact]:
         ctx = RenderContext(
             market=self.request.market,
             role=item.role,

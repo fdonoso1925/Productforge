@@ -26,6 +26,7 @@ from app.ads.schemas import (
     CreativeReviews,
     PolicyVerdict,
     PreScore,
+    VisualVerdict,
 )
 from app.content.engines import ContentRejected, ContentService
 from app.content.schemas import Market
@@ -579,3 +580,39 @@ class AdStrategyService:
         if not planned and errors:
             raise errors[0] if not isinstance(errors[0], ContentRejected) else errors[0]
         return planned
+
+
+async def visual_review(
+    service: "AdStrategyService",
+    *,
+    user_id: UUID,
+    brief: AdBrief,
+    png: bytes,
+    ratio: str,
+    template: str,
+    copy: dict,
+) -> VisualVerdict:
+    """Revisión visual del anuncio compuesto: la IA mira la imagen (legibilidad, jerarquía,
+    producto, foto, calidad). Solo opina: nunca cambia textos ni inventa nada."""
+
+    def check(v: VisualVerdict) -> list[str]:
+        return [] if len(v.issues) <= 3 else ["Devuelve como máximo 3 problemas."]
+
+    content = service.content
+    verdict = await content._call(
+        user_id=user_id,
+        product_id=None,
+        market=brief.market,
+        task=content.prompts.render(
+            brief.market, "ads/visual_review", ratio=ratio.replace("x", ":"), template=template
+        ),
+        data={"brief": brief_data(brief), "ad_text": copy},
+        schema=VisualVerdict,
+        model=content.config.model_content,
+        max_tokens=2048,
+        check=check,
+        system=content.prompts.ads_system(brief.market),
+        images=[png],
+        effort="low",
+    )
+    return verdict

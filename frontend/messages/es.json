@@ -432,6 +432,11 @@
       "image": "Imagen del producto",
       "makeImage": "Crear imagen",
       "imageSpecs": "600 × 600 px, JPG de menos de 1 MB (Hotmart pide JPG o PNG de hasta 5 MB)."
+    },
+    "review": {
+      "score": "Revisión del editor: {score}/10",
+      "rewritten": "Revisión del editor: {from}/10 → reescrita, ahora {to}/10",
+      "noIssues": "Sin observaciones: lista para vender."
     }
   },
   "history": {
@@ -752,6 +757,9 @@
       "policyNotes": "{count, plural, =0 {Detalle} one {# observación de políticas} other {# observaciones de políticas}}",
       "rewrite": "Reescritura sugerida",
       "improve": "Para mejorar",
+      "visual": "Revisión visual: {score}/10",
+      "visualScore": "{score}/10",
+      "visualOk": "Sin observaciones visuales.",
       "edit": "Editar texto",
       "renderGroup": "Componer",
       "discard": "Descartar",
@@ -785,7 +793,10 @@
         "downloadHint": "Un ZIP con todas las imágenes por formato y un CSV con los textos para Ads Manager.",
         "resultsHint": "Las métricas de cada anuncio aparecen en su tarjeta (paso 1, «Resultados»). El resumen y los ganadores están en",
         "resultsLink": "Resultados › Aprendizaje"
-      }
+      },
+      "refreshPhotos": "{count, plural, one {Volver a buscar la foto de # anuncio} other {Volver a buscar las fotos de # anuncios}}",
+      "refreshPhotosConfirm": "Confirmar: buscar fotos nuevas",
+      "imagePack": "Imágenes para crear tú"
     },
     "editor": {
       "title": "Editar texto",
@@ -1054,11 +1065,21 @@
       }
     },
     "images": {
-      "title": "Fotos",
-      "free": "{name} (gratis)",
-      "off": "{name} apagado (sin gasto)",
-      "paid": "{name}: hoy US$ {spent} de US$ {cap}",
-      "exhausted": "sin cuota hoy, se usa la reserva"
+      "title": "Imágenes para crear por tu cuenta",
+      "hint": "Por cada anuncio: búsquedas listas en Pixabay (gratis) y un prompt de calidad para generarla en Gemini, ChatGPT o Midjourney. Sube la imagen que te guste y el anuncio se recompone con ella, sin IA.",
+      "copyAll": "Copiar todo",
+      "download": "Descargar .txt",
+      "scene": "Escena",
+      "pixabay": "Buscar en Pixabay",
+      "prompt": "Prompt para generarla ({ratio})",
+      "copyPrompt": "Copiar prompt",
+      "copied": "Copiado",
+      "upload": "Subir mi imagen",
+      "replace": "Cambiar mi imagen",
+      "uploading": "Subiendo…",
+      "useAuto": "Volver a la foto automática",
+      "ownImage": "Con tu imagen",
+      "uploadHint": "JPG, PNG o WebP de al menos 800 px de lado. Se usa en todos los formatos de este anuncio y se recorta a cada uno."
     },
     "videos": {
       "title": "Videos para Reels y el feed",
@@ -1389,7 +1410,8 @@
       "files": "Archivos",
       "sell": "Vender",
       "versions": "Versiones"
-    }
+    },
+    "aiCost": "Costo de IA"
   },
   "campaigns": {
     "title": "Campañas de Meta",

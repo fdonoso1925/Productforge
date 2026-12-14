@@ -18,5 +18,6 @@
   {% if copy.bullets | length >= 1 %}<div class="doubt"><span class="lbl">{{ labels.doubt }}</span><span class="txt">{{ copy.bullets[0] }}</span></div>{% endif %}
   {% if copy.bullets | length >= 2 %}<div class="answer"><span class="lbl">{{ labels.answer }}</span><span class="txt">{{ copy.bullets[1] }}</span></div>{% endif %}
   </div>
+  {% include "product.html.j2" %}
   {% if copy.cta_text %}<div class="cta">{{ copy.cta_text }}</div>{% endif %}
 </div>

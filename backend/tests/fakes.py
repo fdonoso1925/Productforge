@@ -31,8 +31,10 @@ class Call:
 class FakeLLM:
     responses: list[BaseModel | Exception] = field(default_factory=list)
     calls: list[Call] = field(default_factory=list)
+    images: list[list[bytes] | None] = field(default_factory=list)
 
-    async def structured(self, *, system, user, schema, model, max_tokens, effort):
+    async def structured(self, *, system, user, schema, model, max_tokens, effort, images=None):
+        self.images.append(images)
         self.calls.append(Call(system, user, schema, model, max_tokens, effort))
         response = self.responses.pop(0)
         if isinstance(response, Exception):

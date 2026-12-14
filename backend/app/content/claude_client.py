@@ -5,6 +5,7 @@ siempre: el producto principal puede superar las 30k palabras de salida y una
 llamada sin streaming se arriesga al timeout HTTP.
 """
 
+import base64
 import logging
 import time
 from dataclasses import dataclass
@@ -62,6 +63,14 @@ class CallUsage:
         ) / 1_000_000
 
 
+def _image_block(data: bytes) -> dict:
+    media = "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": media, "data": base64.b64encode(data).decode()},
+    }
+
+
 class StructuredLLM(Protocol):
     async def structured(
         self,
@@ -72,6 +81,7 @@ class StructuredLLM(Protocol):
         model: str,
         max_tokens: int,
         effort: str,
+        images: list[bytes] | None = None,
     ) -> tuple[T, CallUsage]: ...
 
 
@@ -92,15 +102,20 @@ class ClaudeClient:
         model: str,
         max_tokens: int,
         effort: str,
+        images: list[bytes] | None = None,
     ) -> tuple[T, CallUsage]:
+        """`images`: PNG o JPEG que la IA debe MIRAR (p. ej. el anuncio terminado)."""
         started = time.monotonic()
+        content: str | list[dict] = user
+        if images:
+            content = [*[_image_block(i) for i in images], {"type": "text", "text": user}]
         try:
             async with self._client.beta.messages.stream(
                 model=model,
                 max_tokens=max_tokens,
                 # El system prompt de cada mercado es fijo: se cachea entre llamadas.
                 system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": user}],
+                messages=[{"role": "user", "content": content}],
                 output_format=schema,
                 output_config={"effort": effort},
                 betas=[FALLBACK_BETA],

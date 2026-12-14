@@ -10,6 +10,7 @@ que el anuncio sea coherente con el ebook.
 import base64
 import io
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,10 @@ LARGE_TEXT_CONTRAST = 3.0
 MIN_ACCENT_CONTRAST = 2.0  # botones y marcas de color deben distinguirse del fondo
 A4_RATIO = 210 / 297
 SHRINKS = (1.0, 0.92, 0.84, 0.76, 0.68, 0.6)  # reintentos si el contenido no cabe en la zona segura
+# Alto del producto bajo el texto. Si no cabe se achica y, si aun así no cabe, se quita: antes
+# que achicar el titular (el 1:1 no tiene lugar: ahí el producto va en `product_mockup`).
+PRODUCT_HEIGHT = {"4x5": 560, "9x16": 720}  # el más grande que quepa: llena el espacio libre
+PRODUCT_STEPS = (1.0, 0.86, 0.74, 0.64, 0.54, 0.44, 0.36)
 SAFE_TOLERANCE_PX = 6
 PT_PER_PX = 0.75  # el PDF mide en puntos: 1 px CSS = 0,75 pt
 
@@ -103,6 +108,9 @@ class AdTemplate(BaseModel):
     uses_image: bool  # EXIGE una foto de fondo (sin ella no se puede componer)
     supports_image: bool = True  # admite una foto de fondo opcional detrás del texto
     uses_mockup: bool
+    # Muestra el producto (mockup de la portada) debajo del texto cuando hay lugar (4:5 y 9:16):
+    # en un producto digital lo que vende es VER lo que se recibe, no solo leerlo.
+    shows_product: bool = False
     scheme: str
 
 
@@ -144,7 +152,8 @@ def readable(fg: str, bg: str, *candidates: str, minimum: float = MIN_TEXT_CONTR
     return max(options, key=lambda o: contrast(luminance(hex_rgb(o)), bg_l))
 
 
-VEIL_DARKEN = 0.45  # cuánto se oscurece el color de marca para el velo
+VEIL_DARKEN = 0.72  # cuánto se oscurece el color de marca para el velo
+VEIL_EDGE = 0.6  # fuera de la zona del texto el velo baja a este factor: la foto se ve viva
 
 
 def veil_color(brand: str) -> str:
@@ -153,6 +162,33 @@ def veil_color(brand: str) -> str:
     r, g, b = hex_rgb(brand)
     k = 1 - VEIL_DARKEN
     return f"#{round(r * k):02X}{round(g * k):02X}{round(b * k):02X}"
+
+
+def trimmed_uri(png: bytes, pad: int = 20) -> str:
+    """El mockup recortado a lo que se ve (trae mucho margen transparente para la sombra): así
+    el alto que se le da es producto y no aire."""
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(png)).convert("RGBA")
+    box = image.getchannel("A").point(lambda a: 255 if a > 12 else 0).getbbox()
+    if box:
+        x0, y0, x1, y1 = box
+        image = image.crop(
+            (
+                max(0, x0 - pad),
+                max(0, y0 - pad),
+                min(image.width, x1 + pad),
+                min(image.height, y1 + pad),
+            )
+        )
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def rgba(color: str, alpha: float) -> str:
+    r, g, b = hex_rgb(color)
+    return f"rgba({r}, {g}, {b}, {alpha:.2f})"
 
 
 def photo_veil(jpeg: bytes, bg: str, fg: str, spec: RatioSpec) -> float:
@@ -209,6 +245,31 @@ def scheme_colors(template: Template, scheme: str) -> dict[str, str]:
         if contrast(luminance(hex_rgb(p.muted)), luminance(hex_rgb(bg))) >= 1.5
         else fg,
     }
+
+
+NBSP = "\u00a0"
+UNITS = (
+    "minutos?", "min", "horas?", "h", "dias?", "días?", "semanas?", "mes(?:es)?", "meses",
+    "anos?", "años?", "páginas?", "paginas?", "itens", "ítems?", "items?", "passos?", "pasos?",
+    "lições", "lição", "lecciones", "lección", "aulas?", "clases?", "folhas?", "hojas?",
+    "receitas?", "recetas?", "ideias?", "ideas?", "modelos?", "%",
+)  # fmt: skip
+# Lo que nunca debe partirse en dos líneas: «R$ / 33,90», «US$ / 5,90», «30 / minutos».
+UNBREAKABLE = re.compile(
+    r"(?<=[$€£])[ \t]+(?=\d)"  # moneda + número
+    r"|(?<=\b(?:COP|MXN|USD|BRL|ARS|CLP|PEN|EUR))[ \t]+(?=\d)"  # código de moneda + número
+    r"|(?<=\d)[ \t]+(?=(?:" + "|".join(UNITS) + r")\b)"  # número + unidad: «30 minutos»
+)
+
+
+def keep_together(value):
+    """`finalize` de Jinja: une con espacio duro lo que no debe cortarse al final de una línea.
+    Solo cambia espacios por U+00A0 (el escape del texto no cambia)."""
+    if isinstance(value, Markup):
+        return Markup(UNBREAKABLE.sub(NBSP, str(value)))  # noqa: S704 - solo espacios
+    if isinstance(value, str):
+        return UNBREAKABLE.sub(NBSP, value)
+    return value
 
 
 def highlight(text: str) -> Markup:
@@ -339,6 +400,7 @@ class AdRenderer:
             undefined=StrictUndefined,
             trim_blocks=True,
             lstrip_blocks=True,
+            finalize=keep_together,
         )
         self._env.filters["hl"] = highlight
 
@@ -399,7 +461,18 @@ class AdRenderer:
         if mockup_png:
             width, height, opaque = mockup_info(mockup_png)
             aspect = None if opaque else height / width
-        for shrink in SHRINKS:
+        # El producto debajo del texto: solo un mockup con transparencia (el realista) y si el
+        # formato tiene lugar. Primero a tamaño completo, después más chico, después sin él.
+        product = (
+            trimmed_uri(mockup_png)
+            if mockup_png and tpl.shows_product and aspect is not None and spec.id in PRODUCT_HEIGHT
+            else None
+        )
+        attempts = (
+            [(1.0, round(PRODUCT_HEIGHT[spec.id] * k)) for k in PRODUCT_STEPS] if product else []
+        )
+        attempts += [(k, 0) for k in SHRINKS]
+        for shrink, product_h in attempts:
             mock = mock_size(spec, shrink, aspect)
             html = page.render(
                 W=spec.width,
@@ -420,7 +493,11 @@ class AdRenderer:
                 mockup_uri=mockup_uri,
                 bg_uri=bg_uri,
                 veil=veil,
+                veil_edge=round(veil * VEIL_EDGE, 2),
+                veil_rgba=lambda alpha: rgba(veil_hex, alpha),
                 veil_color=veil_hex,
+                product_uri=product if product_h else None,
+                product_h=product_h,
                 labels=LABELS[market],
                 danger=DANGER,
                 success=SUCCESS,

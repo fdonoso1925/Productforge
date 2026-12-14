@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: str = ""
-    claude_model_outline: str = "claude-sonnet-5-5"
-    claude_model_content: str = "claude-sonnet-5-5"
+    claude_model_outline: str = "claude-opus-5-5"
+    claude_model_content: str = "claude-opus-5-5"
     claude_effort: str = "high"
 
     prompts_dir: Path = BACKEND_DIR.parent / "prompts"
@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     gemini_image_model: str = "gemini-3.1-flash-lite-image"
     gemini_image_price_usd: float = 0.034
     gemini_daily_usd_cap: float = 0.0
+    # Revisión visual con IA de cada anuncio compuesto (la IA mira el PNG; ~2 centavos por imagen).
+    ad_visual_review: bool = True
+    # Revisión del editor jefe de cada pieza del paquete (la IA mira el PDF) y una reescritura si
+    # la nota es menor que 7. Más IA (y tiempo) por pieza: calidad primero.
+    package_quality_review: bool = True
 
     # Videos con el motor de Lemo-Opuscar (opcional): carpeta de la librería ya instalada
     # (`setup.sh deps`: Node 20+, playwright-core y Chromium sin ventana) y ffmpeg 7+. Vacío o

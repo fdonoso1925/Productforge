@@ -4,5 +4,6 @@
   "description": "La duda típica antes de comprar y su respuesta concreta. No es un testimonio.",
   "uses_image": false,
   "uses_mockup": false,
+  "shows_product": true,
   "scheme": "light"
 }

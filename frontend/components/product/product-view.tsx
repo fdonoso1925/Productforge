@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, type PieceReviewRecord, api } from "@/lib/api";
 import { FORMAT_ICONS } from "@/lib/formats";
 import { createClient } from "@/lib/supabase/client";
 import type { FileRow, ItemRow, JobRow, ProductRow } from "@/lib/types";
@@ -62,6 +62,7 @@ export function ProductView({
   const [nonce, setNonce] = useState(0);
   // Imagen elegida para la tarjeta del producto (undefined = aún sin consultar; null = sin imagen).
   const [cardImage, setCardImage] = useState<string | null | undefined>(undefined);
+  const [reviews, setReviews] = useState<Record<string, PieceReviewRecord>>({});
 
   useEffect(() => {
     let alive = true;
@@ -98,6 +99,19 @@ export function ProductView({
       job: ((jobs.data ?? [])[0] as JobRow) ?? null,
     };
   }, [productId]);
+
+  const readyKey = data?.product.status === "ready" ? `${data.product.id}|${data.product.updated_at ?? ""}` : null;
+  useEffect(() => {
+    if (!readyKey) return;
+    let alive = true;
+    api
+      .pieceReviews(productId)
+      .then((r) => alive && setReviews(r))
+      .catch(() => undefined); // accesorio: sin revisiones, la pantalla sigue igual
+    return () => {
+      alive = false;
+    };
+  }, [productId, readyKey]);
 
   useEffect(() => {
     let alive = true;
@@ -261,6 +275,7 @@ export function ProductView({
                       item={item}
                       files={files.filter((f) => f.product_item_id === item.id)}
                       onRegenerate={() => regenerate(item)}
+                      review={reviews[item.id]}
                     />
                   ))}
                 </div>
@@ -424,10 +439,12 @@ function ItemFiles({
   item,
   files,
   onRegenerate,
+  review,
 }: {
   item: ItemRow;
   files: FileRow[];
   onRegenerate: () => void;
+  review?: PieceReviewRecord;
 }) {
   const ta = useTranslations("product.actions");
   return (
@@ -449,7 +466,32 @@ function ItemFiles({
           <DownloadButton key={f.id} file={f} label={fileLabel(f, files)} />
         ))}
       </div>
+      {review && <ReviewNote review={review} />}
     </div>
+  );
+}
+
+/** Lo que vio el editor jefe en la pieza terminada (y si la reescribió para mejorarla). */
+function ReviewNote({ review }: { review: PieceReviewRecord }) {
+  const t = useTranslations("product.review");
+  const final = review.rewritten && review.second ? review.second : review.first;
+  return (
+    <details className="rounded-lg bg-muted/40 p-3 text-sm">
+      <summary className="cursor-pointer font-medium">
+        {review.rewritten
+          ? t("rewritten", { from: review.first.score, to: final.score })
+          : t("score", { score: final.score })}
+      </summary>
+      {final.issues.length > 0 ? (
+        <ul className="mt-2 list-disc pl-5 text-muted-foreground">
+          {final.issues.map((issue) => (
+            <li key={issue}>{issue}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-muted-foreground">{t("noIssues")}</p>
+      )}
+    </details>
   );
 }
 

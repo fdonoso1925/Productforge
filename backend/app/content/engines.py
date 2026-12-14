@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app.content import rules
 from app.content.claude_client import CallUsage, LLMInvalidOutput, StructuredLLM
@@ -33,6 +33,23 @@ from app.content.schemas import (
 from app.content.schemas.common import BONUS_FORMATS, CURRENCY
 
 T = TypeVar("T", bound=BaseModel)
+
+REVIEW_INTRO: dict[str, str] = {
+    "pt-BR": "Uma versão anterior desta peça foi revisada pelo editor-chefe. Escreva-a de novo, "
+    "melhor, resolvendo estas observações:",
+    "es-LATAM": "Una versión anterior de esta pieza la revisó el editor jefe. Escríbela de nuevo, "
+    "mejor, resolviendo estas observaciones:",
+}
+QUALITY_MIN = 7  # nota del editor desde la que una pieza se vende tal cual
+
+
+class PieceReview(BaseModel):
+    """Lo que ve el editor jefe en una pieza ya maquetada (mira las páginas)."""
+
+    score: int = Field(ge=1, le=10)
+    issues: list[str] = Field(default_factory=list)
+    rewrite_instructions: str = ""
+
 
 FEEDBACK_INTRO: dict[str, str] = {
     "pt-BR": "Sua resposta anterior não cumpriu estas regras. Gere novamente corrigindo-as:",
@@ -195,13 +212,18 @@ class ContentService:
         request: PackageRequest,
         outline: PackageOutline,
         item: ItemOutline,
+        review: list[str] | None = None,
     ) -> BaseModel:
+        """`review`: observaciones del editor sobre una versión anterior ya maquetada; la pieza
+        se reescribe resolviéndolas (mismo título, formato y promesa)."""
         task = self.prompts.render(
             request.market,
             "item",
             target_pages=item.estimated_pages,
             format_guide=self.prompts.format_guide(request.market, item.format),
         )
+        if review:
+            task += f"\n\n{REVIEW_INTRO[request.market]}\n" + "\n".join(f"- {r}" for r in review)
         data = {
             **_request_data(request),
             "product_name": outline.product_name,
@@ -222,6 +244,44 @@ class ContentService:
             model=self.config.model_content,
             max_tokens=64_000 if item.role == "main" else 32_000,
             check=rules.check_content_rules,
+        )
+
+    async def review_piece(
+        self,
+        *,
+        user_id: UUID,
+        product_id: UUID,
+        request: PackageRequest,
+        item: ItemOutline,
+        pages: list[bytes],
+    ) -> PieceReview:
+        """El editor jefe MIRA la pieza terminada (portada + páginas) y la califica."""
+
+        def check(r: PieceReview) -> list[str]:
+            errors = [] if len(r.issues) <= 5 else ["Devuelve como máximo 5 problemas."]
+            if r.score < QUALITY_MIN and not r.rewrite_instructions.strip():
+                errors.append("Con score menor que 7, rewrite_instructions es obligatorio.")
+            return errors
+
+        return await self._call(
+            user_id=user_id,
+            product_id=product_id,
+            market=request.market,
+            task=self.prompts.render(request.market, "quality_review"),
+            data={
+                "niche": request.niche,
+                "item": {
+                    "title": item.title,
+                    "role": item.role,
+                    "format": item.format.value,
+                    "promise": item.promise,
+                },
+            },
+            schema=PieceReview,
+            model=self.config.model_content,
+            max_tokens=4_000,
+            check=check,
+            images=pages,
         )
 
     async def commercial_sheet(
@@ -270,6 +330,8 @@ class ContentService:
         max_tokens: int,
         check: Callable[[T], list[str]],
         system: str | None = None,
+        images: list[bytes] | None = None,
+        effort: str | None = None,
     ) -> T:
         base_user = f"{task}\n\n{wrap_user_data(market, data)}"
         user = base_user
@@ -282,7 +344,8 @@ class ContentService:
                     schema=schema,
                     model=model,
                     max_tokens=max_tokens,
-                    effort=self.config.effort,
+                    effort=effort or self.config.effort,
+                    **({"images": images} if images else {}),
                 )
             except LLMInvalidOutput as exc:
                 errors = [f"La salida no cumplió el schema: {exc}"]

@@ -6,5 +6,6 @@
   {% if copy.kicker %}<div class="kicker">{{ copy.kicker }}</div>{% endif %}
   <div class="h">{{ copy.headline | hl }}</div>
   {% if copy.subheadline %}<div class="sub">{{ copy.subheadline }}</div>{% endif %}
+  {% include "product.html.j2" %}
   {% if copy.cta_text %}<div class="cta">{{ copy.cta_text }}</div>{% endif %}
 </div>

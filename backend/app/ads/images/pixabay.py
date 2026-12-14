@@ -39,6 +39,7 @@ TRUSTED_HOST = "pixabay.com"
 LARGE_SIDE = 1280  # `largeImageURL` mide como mucho esto en su lado largo
 MIN_CROP_WIDTH = 720  # igual que el recorte del router: menos se ve pixelado a 1080 px
 CURATED_CANDIDATES = 15  # las que ve el curador
+MIN_RELEVANCE = 1  # palabras de la escena que deben aparecer en las etiquetas de la foto
 VARIETY = 5  # se elige entre las N mejores: dos anuncios con la misma búsqueda no repiten foto
 RATIO = {"4:5": (4, 5), "9:16": (9, 16), "1:1": (1, 1), "16:9": (16, 9)}
 
@@ -158,25 +159,42 @@ class PixabayProvider:
         words = {w for t in str(hit.get("tags", "")).lower().split(",") for w in t.split()}
         return bool(words & PEOPLE_TAGS)
 
+    async def _candidates(self, request: ImageRequest) -> list[dict]:
+        """Fotos usables para la escena. Primero la búsqueda exacta (todas las palabras); si no
+        deja ninguna, cada palabra clave por separado y se juntan (antes se iba soltando la
+        última palabra hasta quedar con «window» o «table» y salía la foto más popular: una
+        piña o una botella de vino en un anuncio de escuela dominical)."""
+        queries = [request.keywords, *[(k,) for k in request.keywords]]
+        seen: set[object] = set()
+        pool: list[dict] = []
+        for index, keywords in enumerate(queries):
+            if index == 1 and pool:
+                break  # la búsqueda exacta ya dio fotos
+            hits = await self._search(request, keywords)
+            for h in hits:
+                if h.get("id") in seen or not trusted_image_url(h.get("largeImageURL")):
+                    continue
+                if request.sensitive and self.has_people(h):
+                    continue
+                if not fits_aspect(h, request.aspect):
+                    continue
+                seen.add(h.get("id"))
+                pool.append(h)
+        return pool
+
     async def fetch(self, request: ImageRequest) -> ProviderImage:
         if not request.keywords:
             raise ProviderRejected("sin palabras clave")
-        # Pixabay exige TODAS las palabras: la búsqueda más específica (la escena exacta) va primero
-        # y, solo si no deja ninguna foto usable, se va soltando la última palabra.
-        usable: list[dict] = []
-        for size in range(len(request.keywords), 0, -1):
-            hits = await self._search(request, request.keywords[:size])
-            usable = [h for h in hits if trusted_image_url(h.get("largeImageURL"))]
-            if request.sensitive:
-                usable = [h for h in usable if not self.has_people(h)]
-            usable = [h for h in usable if fits_aspect(h, request.aspect)]
-            if usable:
-                break
+        usable = await self._candidates(request)
+        scores = [self.relevance(h, request) for h in usable]
+        # Sin al menos una palabra de la escena en sus etiquetas, la foto no tiene que ver: mejor
+        # sin foto (el anuncio sale con el color de marca) que una cualquiera.
+        usable = [h for h, sc in zip(usable, scores, strict=True) if sc >= MIN_RELEVANCE]
+        scores = [sc for sc in scores if sc >= MIN_RELEVANCE]
         if not usable:
-            raise ProviderRejected("Pixabay no tiene fotos adecuadas")
+            raise ProviderRejected("Pixabay no tiene fotos de esta escena")
         # Determinista (misma escena → misma foto, así se puede cachear) pero variado entre escenas.
         # Entre las más parecidas a la escena (no solo las más populares).
-        scores = [self.relevance(h, request) for h in usable]
         top = max(scores)
         best = [h for h, sc in zip(usable, scores, strict=True) if sc >= top][:VARIETY]
         hit = best[int(request.scene_hash("photo")[:8], 16) % len(best)]

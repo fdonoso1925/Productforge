@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import zipfile
 from types import SimpleNamespace
 from uuid import uuid4
@@ -14,7 +15,7 @@ from app.content.schemas import Format
 from app.generators.samples import SAMPLES
 from app.pipeline.generate import PipelineDeps, run_generate
 from app.worker import run_one
-from tests.fakes import FakeLLM, FakeUsage, make_outline, make_request
+from tests.fakes import USAGE, FakeLLM, FakeUsage, make_outline, make_request
 from tests.memory import MemoryFiles, MemoryItems, MemoryJobs, MemoryProducts, MemoryStorage
 from tests.test_engines import commercial
 
@@ -238,3 +239,67 @@ def test_a_product_without_pieces_still_starts_from_scratch() -> None:
     assert deps.items.rows == {}
     asyncio.run(run_generate(job, deps))
     assert len(deps.items.rows) == 6 and product["status"] == "ready"
+
+
+# ───────────────────── revisión del editor jefe ─────────────────────
+
+
+class EditorLLM(FakeLLM):
+    """Responde por schema (las piezas van en paralelo): el contenido de muestra de cada formato,
+    la ficha comercial y, para la revisión, 5/10 la primera vez que ve una pieza y 8/10 después."""
+
+    def __init__(self) -> None:
+        super().__init__([])
+        self.seen: dict[str, int] = {}
+
+    async def structured(self, *, system, user, schema, model, max_tokens, effort, images=None):
+        from app.content.engines import PieceReview
+        from app.content.schemas import FORMAT_SCHEMAS, CommercialSheet
+
+        self.images.append(images)
+        self.calls.append(SimpleNamespace(user=user, schema=schema))
+        if schema is PieceReview:
+            title = user.split('"title": "')[1].split('"')[0]
+            self.seen[title] = self.seen.get(title, 0) + 1
+            if self.seen[title] == 1:
+                return PieceReview(
+                    score=5, issues=["Relleno genérico"], rewrite_instructions="Más ejemplos"
+                ), USAGE
+            return PieceReview(score=8, issues=[]), USAGE
+        if schema is CommercialSheet:
+            return commercial("BRL"), USAGE
+        fmt = next(f for f, s in FORMAT_SCHEMAS.items() if s is schema)
+        return SAMPLES[fmt], USAGE
+
+
+def test_a_weak_piece_is_reviewed_by_looking_at_its_pdf_and_rewritten_once() -> None:
+    deps, product, job, _ = setup([])
+    llm = EditorLLM()
+    deps.content.llm = llm
+    deps.review_pieces = True
+    asyncio.run(run_generate(job, deps))
+    assert product["status"] == "ready"
+
+    reviews = [c for c in llm.calls if c.schema.__name__ == "PieceReview"]
+    assert reviews and all(i and i[0].startswith(b"\x89PNG") for i in llm.images if i)
+    rewrites = [c for c in llm.calls if "versão anterior desta peça" in c.user]
+    assert rewrites and all("Relleno genérico" in c.user for c in rewrites)
+    # Una sola reescritura por pieza: el editor la ve dos veces como máximo.
+    assert max(llm.seen.values()) == 2
+    saved = [p for p in deps.storage.objects if "/reviews/" in p]
+    assert len(saved) == len(llm.seen)
+    record = json.loads(deps.storage.objects[saved[0]])
+    assert record["rewritten"] is True and record["first"]["score"] == 5
+    assert record["final_score"] == 8
+    # Los informes no son archivos del paquete: no van al ZIP.
+    zip_row = next(f for f in deps.files.rows.values() if f["file_type"] == "zip")
+    names = zipfile.ZipFile(io.BytesIO(deps.storage.objects[zip_row["storage_path"]])).namelist()
+    assert not any("reviews" in n for n in names)
+
+
+def test_without_the_review_nothing_extra_is_asked_to_the_ai() -> None:
+    outline = make_outline()
+    deps, product, job, _ = setup([*item_responses(outline), commercial("BRL")])
+    asyncio.run(run_generate(job, deps))
+    assert product["status"] == "ready"
+    assert not any("/reviews/" in p for p in deps.storage.objects)
