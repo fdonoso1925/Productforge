@@ -295,6 +295,8 @@ def production_problems(settings: Settings) -> list[str]:
         problems.append("falta ANTHROPIC_API_KEY")
     if not settings.allowed_emails:
         problems.append("falta ALLOWED_EMAILS")
+    elif len(set(settings.allowed_emails)) != 1 or not settings.allowed_emails[0].strip():
+        problems.append("ALLOWED_EMAILS debe contener un único correo personal")
     if not settings.cors_origins or any(_is_local(o) or o == "*" for o in settings.cors_origins):
         problems.append("CORS_ORIGINS debe listar solo el dominio público del frontend")
     if _is_local(settings.frontend_url):

@@ -30,6 +30,7 @@ from app.content.claude_client import LLMError
 from app.content.engines import ContentRejected
 from app.deps import get_services
 from app.generators.cover_image import MAX_BYTES
+from app.integrations.credentials import CredentialsUnavailable
 from app.security import (
     BodyLimitMiddleware,
     SecurityHeadersMiddleware,
@@ -96,6 +97,10 @@ def create_app() -> FastAPI:
     app.include_router(hotmart.router)
     app.include_router(integrations.router)
     app.include_router(pages.router)
+
+    @app.exception_handler(CredentialsUnavailable)
+    async def credentials_unavailable(_: Request, exc: CredentialsUnavailable) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.exception_handler(ContentRejected)
     async def content_rejected(_: Request, exc: ContentRejected) -> JSONResponse:

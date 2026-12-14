@@ -4,11 +4,13 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from cryptography.fernet import Fernet
 
 from app.config import Settings
 from app.integrations.credentials import (
     CredentialStore,
+    CredentialsUnavailable,
     InvalidCredentials,
     resolve_hotmart,
     resolve_meta,
@@ -123,11 +125,34 @@ def test_the_environment_still_works_and_saved_values_win_field_by_field() -> No
     assert merged["page_id"] == "123456789" and merged["ad_account_id"] == "777777"
 
 
-def test_a_changed_encryption_key_reads_as_not_saved_instead_of_crashing() -> None:
+@pytest.mark.parametrize(
+    "provider,values,resolve", [("meta", META, resolve_meta), ("hotmart", HOTMART, resolve_hotmart)]
+)
+@pytest.mark.parametrize("missing", [True, False])
+def test_unreadable_credentials_never_use_env(provider, values, resolve, missing):
     store, repo = make_store()
-    run(store.save(USER, "meta", META))
-    other = CredentialStore(repo, TokenCipher(Fernet.generate_key().decode()), Settings())
-    assert run(other.saved(USER, "meta")) == {}
+    run(store.save(USER, provider, values))
+    before = dict(repo.rows)
+    cipher = None if missing else TokenCipher(Fernet.generate_key().decode())
+    other = CredentialStore(repo, cipher, Settings(_env_file=None))
+    deps = SimpleNamespace(credentials=other, meta=object(), hotmart=object())
+    with pytest.raises(CredentialsUnavailable):
+        run(resolve(deps, USER))
+    with pytest.raises((CredentialsUnavailable, InvalidCredentials)):
+        run(other.save(USER, provider, values))
+    assert before == repo.rows
+    assert run(store.saved(USER, provider)) == values
+
+
+def test_corrupted_connection_is_reported_without_disclosing_secrets():
+    w = world()
+    assert w.client.put("/integrations/meta", json=META).status_code == 200
+    w.repo.rows[(str(USER), "meta")] = b"invalid-ciphertext"
+    response = w.client.post("/integrations/meta/test")
+    assert response.status_code == 503
+    assert "meta" in response.text and TOKEN not in response.text
+    assert "invalid-ciphertext" not in response.text
+    assert w.client.post("/integrations/hotmart/test").status_code == 200
 
 
 def test_clients_use_saved_credentials_and_fall_back_to_the_environment() -> None:

@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     supabase_url: str = "http://127.0.0.1:54321"
     supabase_service_role_key: str = ""
     supabase_jwt_secret: str = ""
+    supabase_jwt_issuer: str = ""  # Solo para emisores personalizados.
 
     allowed_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
     cors_origins: Annotated[list[str], NoDecode] = Field(
@@ -96,6 +97,10 @@ class Settings(BaseSettings):
     @classmethod
     def _lower(cls, value: list[str]) -> list[str]:
         return [email.lower() for email in value]
+
+    @property
+    def jwt_issuer(self) -> str:
+        return self.supabase_jwt_issuer.strip() or f"{self.supabase_url.rstrip('/')}/auth/v1"
 
     @property
     def jwks_url(self) -> str:

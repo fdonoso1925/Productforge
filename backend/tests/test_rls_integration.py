@@ -28,6 +28,8 @@ def _headers(key: str, token: str | None = None) -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def http() -> Iterator[httpx.Client]:
+    if httpx.URL(URL).host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("Las pruebas con usuarios ficticios solo se ejecutan en Supabase local")
     if not SERVICE_KEY or not ANON_KEY:
         pytest.skip("faltan SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY")
     with httpx.Client(base_url=URL, timeout=10) as client:
@@ -304,3 +306,61 @@ def test_the_usage_counter_function_is_not_callable_by_users(http, users) -> Non
         json={"p_provider": "x", "p_day": "2026-01-01", "p_requests": 1, "p_cost": 1},
     )
     assert response.status_code in (401, 403, 404)
+
+
+def test_credentials_are_backend_only(http, users):
+    path = "/rest/v1/integration_credentials"
+    owner = users["a"]["id"]
+    row = {"user_id": owner, "provider": "meta", "data_enc": r"\x0102"}
+    http.post(path, headers=_admin(http), json=row).raise_for_status()
+    params = {"user_id": f"eq.{owner}"}
+    try:
+        for token in (None, users["a"]["token"], users["b"]["token"]):
+            result = http.get(path, headers=_headers(ANON_KEY, token), params=params)
+            assert result.status_code in (401, 403) or (
+                result.status_code == 200 and result.json() == []
+            )
+    finally:
+        http.delete(path, headers=_admin(http), params=params).raise_for_status()
+
+
+@pytest.mark.parametrize(
+    "table", ["hotmart_sales", "hotmart_product_links", "hotmart_sync", "sales_pages", "ad_videos"]
+)
+def test_personal_rows_are_private(http, users, product_of_a, ads_of_a, table):
+    owner = users["a"]["id"]
+    samples = {
+        "hotmart_sales": {"transaction": "test-" + owner, "status": "APPROVED"},
+        "hotmart_product_links": {"hotmart_product_id": 123, "product_id": product_of_a},
+        "hotmart_sync": {"count": 1},
+        "sales_pages": {
+            "market": "es-LATAM",
+            "template_id": "minimal-clean",
+            "title": "Prueba",
+            "brief": {},
+            "prompt_version": "test",
+        },
+        "ad_videos": {
+            "batch_id": ads_of_a["ad_batches"],
+            "angle": "test",
+            "avatar": "test",
+            "filename": "sample.mp4",
+        },
+    }
+    path = f"/rest/v1/{table}"
+    row = {"user_id": owner, **samples[table]}
+    http.post(path, headers=_admin(http), json=row).raise_for_status()
+    params = {"user_id": f"eq.{owner}"}
+    try:
+        assert len(_rows(http, table, users["a"]["token"], **params)) == 1
+        for token in (None, users["b"]["token"]):
+            response = http.get(path, headers=_headers(ANON_KEY, token), params=params)
+            assert response.status_code in (401, 403) or (
+                response.status_code == 200 and response.json() == []
+            )
+        for user in users.values():
+            response = http.delete(path, headers=_headers(ANON_KEY, user["token"]), params=params)
+            assert response.status_code in (200, 204, 401, 403)
+            assert len(_rows(http, table, users["a"]["token"], **params)) == 1
+    finally:
+        http.delete(path, headers=_admin(http), params=params).raise_for_status()

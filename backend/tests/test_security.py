@@ -258,3 +258,31 @@ def test_access_log_drops_the_query_string() -> None:
 def test_outline_helpers_still_available() -> None:
     # Guardia: el fixture usa las mismas fábricas que el resto de la suite.
     assert make_outline().main is not None
+
+
+def test_production_requires_one_owner():
+    settings = prod_settings(allowed_emails=[ALLOWED, "second@example.com"])
+    assert any("ALLOWED_EMAILS" in item for item in production_problems(settings))
+
+
+def test_personal_tables_declare_rls_in_migrations():
+    import re
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
+    sql = "\n".join(path.read_text(encoding="utf-8") for path in sorted(folder.glob("*.sql")))
+    sql = re.sub(r"--[^\n]*", "", sql.lower())
+    tables = set(re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql))
+    private = {"integration_credentials", "storage_connections", "app_allowed_emails"}
+    assert private <= tables
+    enabled = set()
+    for name, action in re.findall(
+        r"alter table (?:public\.)?(\w+)\s+(enable|disable) row level security", sql
+    ):
+        if action == "enable":
+            enabled.add(name)
+        else:
+            enabled.discard(name)
+    assert not tables - enabled
+    for name in private:
+        assert not re.search(rf"create policy [^;]*?on\s+(?:public\.)?{name}\b", sql)
