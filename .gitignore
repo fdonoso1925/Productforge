@@ -28,3 +28,8 @@ backend/output/
 Thumbs.db
 .vscode/
 .idea/
+
+# Material local del usuario (no es parte del proyecto)
+/Aplicación creación productos digitales.zip
+/diseño/
+/videos-prueba/
