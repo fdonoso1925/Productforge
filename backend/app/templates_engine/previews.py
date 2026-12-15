@@ -3,7 +3,7 @@
     uv run python -m app.templates_engine.previews [--photo foto.jpg] [id ...]
 
 Escribe `templates/<id>/preview.png`. Correrlo al crear o modificar una plantilla. Con `--photo`,
-las plantillas de «Libro editorial» muestran esa foto en la tapa (como la foto del tema).
+todas las portadas muestran esa foto como la foto del tema.
 """
 
 import argparse
@@ -28,7 +28,7 @@ def preview_png(template: Template, photo: str = "") -> bytes:
         role="main",
         slug="preview",
         product_name="Productos Aurora",
-        cover_photo=photo if template.style.cover == "editorial" else "",
+        cover_photo=photo,
     )
     cover = {"title": GUIDE.title, "subtitle": GUIDE.subtitle, "promise": GUIDE.promise}
     pdf = render_pdf(template, "guide", ctx, GUIDE, cover)

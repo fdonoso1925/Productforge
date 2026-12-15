@@ -6,36 +6,51 @@
 :root {
   --primary: {{ p.primary }}; --secondary: {{ p.secondary }}; --accent: {{ p.accent }};
   --bg: {{ p.background }}; --surface: {{ p.surface }}; --text: {{ p.text }}; --muted: {{ p.muted }};
-  --on-primary: {{ p.on_primary }}; --tip: {{ p.tip }}; --warning: {{ p.warning }}; --exercise: {{ p.exercise }};
+  --on-primary: {{ p.on_primary }};
+  /* Acento legible sobre el papel (los amarillos y limas se oscurecen lo justo). */
+  --accent-ink: {{ legible(p.accent, p.background, 3.0) }};
+  --hairline: {{ p.muted }}55; --tip: {{ p.tip }}; --warning: {{ p.warning }}; --exercise: {{ p.exercise }};
   --radius: {{ t.style.radius }};
   --heading: '{{ t.fonts.heading.family }}', sans-serif;
   --body: '{{ t.fonts.body.family }}', sans-serif;
 }
 @page {
   size: A4;
-  margin: 22mm 20mm 24mm 20mm;
+  margin: 24mm 21mm 24mm 21mm;
   background: var(--bg);
   {% if t.style.paper == 'lined' %}
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 8.4mm, #C7D2FE 8.4mm, #C7D2FE 8.6mm);
   {% endif %}
-  @bottom-center {
-    content: counter(page);
-    font-family: var(--body); font-size: 9pt; color: var(--muted);
+  /* Cabecera de libro: título del producto a la izquierda y capítulo a la derecha. */
+  @top-left {
+    content: string(doc-title);
+    font-family: var(--body); font-size: 7pt; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--muted); vertical-align: bottom; padding-bottom: 4mm;
+  }
+  @top-right {
+    content: string(chapter-title);
+    font-family: var(--body); font-size: 7pt; letter-spacing: 0.06em; color: var(--muted);
+    vertical-align: bottom; padding-bottom: 4mm;
   }
   @bottom-right {
-    content: string(doc-title);
-    font-family: var(--body); font-size: 8pt; color: var(--muted);
+    content: counter(page);
+    font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[-1] }}; font-size: 9pt; color: var(--primary);
+    vertical-align: top; padding-top: 5mm;
+  }
+  @bottom-left {
+    content: "";
+    width: 10mm; height: 0; border-top: 1.2pt solid var(--accent-ink); vertical-align: top; margin-top: 7.2mm;
   }
 }
-@page cover { margin: 0; @bottom-center { content: none; } @bottom-right { content: none; } }
+@page cover { margin: 0; @top-left { content: none; } @top-right { content: none; } @bottom-right { content: none; } @bottom-left { content: none; border: 0; } }
 @page landscape { size: A4 landscape; margin: 12mm; }
-html { font-family: var(--body); font-size: 10.5pt; line-height: 1.55; color: var(--text); }
+html { font-family: var(--body); font-size: 10.5pt; line-height: 1.62; color: var(--text); }
 body { margin: 0; }
 h1, h2, h3, h4 { font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[0] }}; color: var(--primary); line-height: 1.2;
   {% if t.style.heading_case == 'uppercase' %}text-transform: uppercase; letter-spacing: 0.02em;{% endif %} }
-h1 { font-size: 24pt; margin: 0 0 6mm; }
-h2 { font-size: 15pt; margin: 8mm 0 3mm; }
-h3 { font-size: 12pt; margin: 5mm 0 2mm; color: var(--secondary); }
+h1 { font-size: 26pt; margin: 0 0 6mm; letter-spacing: -0.01em; }
+h2 { font-size: 15.5pt; margin: 9mm 0 3mm; break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 5mm 0 2mm; color: var(--secondary); break-after: avoid; }
 p { margin: 0 0 3mm; orphans: 3; widows: 3; }
 ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
 li { margin-bottom: 1.2mm; }
@@ -43,24 +58,45 @@ li { margin-bottom: 1.2mm; }
 .chapter { break-before: page; }
 /* Guía: los capítulos fluyen uno tras otro (sin media página en blanco al cerrar cada uno); el
    título nunca queda solo al pie de una página. */
-.chapter.flow { break-before: auto; margin-top: 12mm; }
+.chapter.flow { break-before: auto; margin-top: 16mm; }
 .chapter.flow .chapter-label, .chapter.flow h1, .chapter.flow h2 { break-after: avoid; }
 .chapter.flow .photo { break-inside: avoid; break-after: avoid; }
-.chapter-label { font-family: var(--body); font-size: 9pt; font-weight: 700; color: var(--accent);
-  text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 2mm; }
+.chapter-label { font-family: var(--body); font-size: 8pt; font-weight: 700; color: var(--accent-ink);
+  text-transform: uppercase; letter-spacing: 0.16em; margin-bottom: 2mm; }
+/* Apertura de capítulo: número grande, etiqueta y título; el título alimenta la cabecera. */
+.chapter-head { break-inside: avoid; break-after: avoid; margin-bottom: 7mm; padding-top: 2mm; border-top: 0.6pt solid var(--hairline); }
+.chapter-num { font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[-1] }}; font-size: 54pt; line-height: 1;
+  color: var(--accent-ink); letter-spacing: -0.03em; margin: 4mm 0 3mm; }
+.chapter-title { font-size: 25pt; line-height: 1.12; margin: 0; string-set: chapter-title content(); }
+.section-title { string-set: chapter-title content(); }
 {% if t.style.decoration == 'rule' %}
-.chapter h1 { border-bottom: 1.5pt solid var(--accent); padding-bottom: 3mm; }
+.chapter-head::after, .section-title::after { content: ""; display: block; width: 18mm; height: 1.4mm; background: var(--accent-ink); margin-top: 5mm; }
 {% elif t.style.decoration == 'block' %}
-.chapter h1 { background: var(--primary); color: var(--on-primary); padding: 5mm 6mm; border-radius: var(--radius); }
+.chapter-head { background: var(--primary); color: var(--on-primary); padding: 8mm 9mm 9mm; border: 0; border-radius: var(--radius); }
+.chapter-head .chapter-title { color: var(--on-primary); }
+.chapter-head .chapter-num { color: {{ legible(p.accent, p.primary, 3.0) }}; margin-top: 0; }
+.chapter-head .chapter-label { color: var(--on-primary); opacity: 0.8; }
 {% elif t.style.decoration == 'diagonal' %}
-.chapter h1 { background: var(--accent); color: var(--primary); padding: 4mm 6mm; transform: skewX(-8deg); }
+.chapter-head .chapter-title { display: inline; background: var(--accent); color: var(--primary); padding: 1mm 3mm; box-decoration-break: clone; }
+.chapter-head .chapter-num { color: var(--secondary); }
+{% elif t.style.decoration == 'blob' %}
+.chapter-head .chapter-num { display: inline-block; min-width: 24mm; padding: 2mm 4mm; border-radius: 14mm; background: {{ p.accent }}33; color: var(--primary); font-size: 34pt; text-align: center; }
+{% elif t.style.decoration == 'dots' %}
+.chapter-head .chapter-num { display: inline-block; width: 22mm; height: 22mm; line-height: 22mm; border-radius: 11mm; background: var(--primary); color: var(--on-primary); font-size: 26pt; text-align: center; }
 {% endif %}
-.summary { font-size: 11.5pt; color: var(--muted); margin-bottom: 6mm; }
-.lead { font-size: 12pt; }
+.summary { font-size: 12pt; line-height: 1.5; color: var(--muted); margin-bottom: 7mm; }
+.lead { font-size: 12pt; line-height: 1.6; }
+/* Introducción: el primer párrafo, más grande y en el color de marca. */
+.intro .lead:first-of-type { font-size: 13.5pt; line-height: 1.5; color: var(--primary); }
+/* El título del producto para la cabecera (la portada está fuera del flujo y no lo fija). */
+.doc-title-string { string-set: doc-title content(); height: 0; overflow: hidden; margin: 0; }
+h2 { padding-left: 0; }
+h2::before { content: ""; display: inline-block; width: 2.4mm; height: 2.4mm; margin-right: 3mm; vertical-align: 0.25em;
+  background: var(--accent-ink); border-radius: {{ '1.2mm' if t.style.radius != '0px' else '0' }}; }
 
 /* Callouts */
 .callout { margin: 4mm 0; padding: 3.5mm 4.5mm; break-inside: avoid; border-radius: var(--radius); }
-.callout .callout-title { font-weight: 700; margin-bottom: 1mm; }
+.callout .callout-title { font-weight: 700; font-size: 8.5pt; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 1.5mm; }
 {% for kind in ['tip', 'warning', 'exercise'] %}
 {% set c = p[kind] %}
 {% if t.style.callout == 'boxed' %}
@@ -75,7 +111,8 @@ li { margin-bottom: 1.2mm; }
 .callout-{{ kind }} .callout-title { color: {{ c }}; }
 {% endfor %}
 
-.example { background: var(--surface); border-radius: var(--radius); padding: 3.5mm 4.5mm; margin: 3mm 0; break-inside: avoid; }
+.example { background: var(--surface); border-radius: var(--radius); padding: 4mm 5mm; margin: 4mm 0; break-inside: avoid; font-style: italic; }
+.example .example-label { font-style: normal; margin-bottom: 1mm; }
 .example-label { font-size: 8.5pt; font-weight: 700; color: var(--secondary); text-transform: uppercase; letter-spacing: 0.08em; }
 ol.steps { counter-reset: step; list-style: none; padding-left: 0; }
 ol.steps li { counter-increment: step; padding-left: 9mm; position: relative; margin-bottom: 2mm; }
@@ -84,11 +121,20 @@ ol.steps li::before { content: counter(step); position: absolute; left: 0; top: 
   text-align: center; line-height: 6mm; }
 
 /* Índice */
-.toc { break-after: page; }
-.toc ol { list-style: none; padding: 0; }
-.toc li { margin-bottom: 2.5mm; font-size: 11pt; }
+.toc { break-after: page; padding-top: 18mm; }
+.toc h1 { font-size: 40pt; margin-bottom: 12mm; }
+.toc h1::after { content: ""; display: block; width: 18mm; height: 1.4mm; background: var(--accent-ink); margin-top: 6mm; }
+.toc ol { list-style: none; padding: 0; margin: 0; }
+.toc li { display: flex; align-items: baseline; padding: 4mm 0; border-bottom: 0.6pt solid var(--hairline); margin: 0; }
 .toc a { color: var(--text); text-decoration: none; }
-.toc a::after { content: leader('.') target-counter(attr(href), page); color: var(--muted); }
+.toc li > a:first-child { flex: 1; display: flex; align-items: baseline; }
+.toc-num { flex: none; width: 17mm; font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[-1] }}; font-size: 18pt; color: var(--accent-ink); line-height: 1; }
+.toc-body { flex: 1; }
+.toc-label { display: block; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.8mm; }
+.toc-title { display: block; font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[0] }}; font-size: 12.5pt; line-height: 1.25; color: var(--primary); }
+.toc-plain .toc-title { font-size: 11pt; color: var(--text); }
+.toc-page { flex: none; width: 12mm; text-align: right; font-family: var(--heading); font-size: 11pt; color: var(--muted); }
+.toc-page::after { content: target-counter(attr(href), page); }
 
 /* Portada */
 .cover { page: cover; position: relative; width: 210mm; height: 297mm; overflow: hidden; break-after: page; }
@@ -97,42 +143,51 @@ ol.steps li::before { content: counter(step); position: absolute; left: 0; top: 
 .cover-art { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; z-index: 1; }
 .cover-art img { width: 210mm; height: 297mm; object-fit: cover; }
 .cover-veil { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; }
-.cover-kicker { font-size: 9pt; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); }
-.cover-title { font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[0] }}; font-size: 34pt; line-height: 1.08; margin: 4mm 0; string-set: doc-title content();
-  {% if t.style.heading_case == 'uppercase' %}text-transform: uppercase;{% endif %} }
-.cover-title.long { font-size: 24pt; }
-.cover-subtitle { font-size: 13pt; margin-bottom: 6mm; }
-.cover-promise { font-size: 11pt; font-weight: 700; padding: 3mm 5mm; display: inline-block; border-radius: var(--radius); }
-/* Libro de la portada (capas, de atrás hacia adelante). */
-.mockup { position: absolute; width: 70mm; height: 96mm; }
-/* Sombra en el piso: solo abajo y a la derecha del libro (la luz viene de arriba a la izquierda). */
-.mk-floor { position: absolute; left: 6mm; top: 74mm; width: 78mm; height: 34mm;
-  background: radial-gradient(ellipse at center, rgba(0,0,0,0.40) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0) 72%); }
-.mk-drop { position: absolute; left: 3.6mm; top: 4.2mm; width: 70mm; height: 96mm; border-radius: 1.4mm 2.6mm 2.6mm 1.4mm;
-  background: linear-gradient(to bottom, rgba(0,0,0,0.04) 0%, rgba(0,0,0,0.22) 100%); }
-.mk-board { position: absolute; left: 2.6mm; top: 2.2mm; width: 70mm; height: 96mm; border-radius: 1mm 2.2mm 2.2mm 1mm; }
-.mk-board::after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; background: rgba(0,0,0,0.38); }
-.mk-pages { position: absolute; left: 1.4mm; top: 1.1mm; width: 70mm; height: 95.6mm; border-radius: 0.6mm 1.6mm 1.6mm 0.6mm;
-  background: repeating-linear-gradient(to right, #F6F1E7 0, #F6F1E7 0.32mm, #DCD3C3 0.32mm, #DCD3C3 0.42mm); }
-.mk-cover { position: absolute; left: 0; top: 0; width: 70mm; height: 96mm; overflow: hidden; border-radius: 0.8mm 2mm 2mm 0.8mm;
-  font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[0] }}; font-size: 13pt; line-height: 1.15; }
-.mk-shape { position: absolute; right: -20mm; top: -16mm; width: 56mm; height: 56mm; border-radius: 28mm; opacity: 0.28; }
-.mk-shape.small { right: auto; top: auto; left: 30mm; bottom: 10mm; width: 26mm; height: 26mm; border-radius: 13mm;
-  border: 0.5mm solid; background: transparent; opacity: 0.45; }
-.mk-text { position: absolute; left: 11mm; right: 7mm; top: 13mm; }
-.mk-rule { width: 12mm; height: 0.9mm; border-radius: 0.5mm; margin-bottom: 4mm; }
-.mk-title { position: relative; }
-.mk-cover.long { font-size: 10pt; }
-.mk-name { margin-top: 4mm; font-family: var(--body); font-weight: 400; font-size: 6.5pt; line-height: 1.3; opacity: 0.82; }
-/* Con foto del tema: la foto ocupa la parte de arriba de la tapa y el texto baja. */
-.mk-photo { position: absolute; left: 0; top: 0; width: 70mm; height: 46mm; overflow: hidden; }
-.mk-photo img { width: 70mm; height: 46mm; object-fit: cover; }
-.mk-photo-edge { position: absolute; left: 0; top: 46mm; width: 70mm; height: 0.8mm; }
-.mk-cover.with-photo .mk-text { top: 52mm; }
-.mk-cover.with-photo .mk-rule { display: none; }
-.mk-cover.with-photo { font-size: 11pt; }
-.mk-cover.with-photo.long { font-size: 8.5pt; }
-.mk-cover.with-photo .mk-name { margin-top: 2.5mm; }
+/* Portadas de plantilla (cover.html.j2): el texto ocupa la zona que espera text_zone. */
+.cv-text { position: absolute; z-index: 3; left: 20mm; right: 20mm; top: 40mm; }
+.cv-kicker { font-size: 8.5pt; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; margin-bottom: 7mm; }
+.cv-kicker-bar { display: inline-block; width: 9mm; height: 0.9mm; margin-right: 3.5mm; vertical-align: middle; }
+.cv-title { font-family: var(--heading); font-weight: {{ t.fonts.heading.weights[-1] }}; line-height: 1.02; letter-spacing: -0.015em;
+  {% if t.style.heading_case == 'uppercase' %}text-transform: uppercase; letter-spacing: 0;{% endif %} }
+.cv-xl { font-size: 72pt; }
+.cv-l { font-size: 58pt; }
+.cv-m { font-size: 46pt; }
+.cv-s { font-size: 38pt; }
+.cv-xs { font-size: 31pt; }
+.cv-subtitle { font-size: 16pt; line-height: 1.4; margin-top: 7mm; max-width: 150mm; opacity: 0.92; }
+.cv-promise { font-size: 12pt; font-weight: 700; line-height: 1.4; margin-top: 9mm; max-width: 150mm; }
+.cv-promise-bar { display: block; width: 14mm; height: 1.2mm; margin-bottom: 3.5mm; }
+.cv-photo { position: absolute; z-index: 2; overflow: hidden; }
+.cv-photo img { width: 100%; height: 100%; object-fit: cover; }
+/* Banda: bloque de color arriba con el texto; foto (o arte) abajo. */
+.cv-band-fill { left: 0; top: 0; width: 210mm; height: 182mm; z-index: 1; }
+.cv-band-edge { left: 0; top: 182mm; width: 210mm; height: 2.2mm; z-index: 3; }
+.cv-photo-band { left: 0; top: 182mm; width: 210mm; height: 115mm; }
+.cv-band .cv-text { top: 32mm; }
+/* Color completo: con foto, la foto ocupa la mitad de abajo y se funde con el color. */
+.cv-photo-bleed { left: 0; top: 150mm; width: 210mm; height: 147mm; }
+.cv-photo-fade { position: absolute; left: 0; top: -1mm; width: 210mm; height: 149mm; }
+/* Centrada: texto arriba a la izquierda y foto enmarcada abajo. */
+.cv-centered .cv-text { left: 22mm; right: 22mm; }
+.cv-photo-framed { left: 22mm; top: 172mm; width: 166mm; height: 102mm; }
+.cv-frame-bar { position: absolute; left: 0; top: 0; width: 3mm; height: 102mm; }
+/* Dividida: panel de color (o foto) a la izquierda y texto a la derecha, más chico. */
+.cv-panel { left: 0; top: 0; width: 80mm; height: 297mm; z-index: 2; overflow: hidden; }
+.cv-panel img { width: 80mm; height: 297mm; object-fit: cover; }
+.cv-panel-edge { left: 80mm; top: 0; width: 1.6mm; height: 297mm; z-index: 3; }
+.cv-split .cv-text { left: 92mm; right: 14mm; top: 62mm; }
+.cv-split .cv-xl { font-size: 48pt; }
+.cv-split .cv-l { font-size: 40pt; }
+.cv-split .cv-m { font-size: 32pt; }
+.cv-split .cv-s { font-size: 27pt; }
+.cv-split .cv-xs { font-size: 22pt; }
+.cv-split .cv-subtitle { font-size: 12.5pt; }
+/* Cuaderno: texto sobre el papel rayado y la foto como polaroid con cinta. */
+.cv-notebook .cv-text { left: 36mm; right: 20mm; top: 64mm; }
+.cv-polaroid { position: absolute; z-index: 2; left: 52mm; top: 176mm; width: 112mm; height: 92mm; background: #FFFFFF;
+  padding: 4mm 4mm 12mm; border: 0.3mm solid #E5E7EB; transform: rotate(2.5deg); }
+.cv-polaroid img { width: 112mm; height: 76mm; object-fit: cover; }
+.cv-tape { position: absolute; left: 38mm; top: -5mm; width: 36mm; height: 10mm; transform: rotate(-4deg); }
 /* Tapa editorial (cover.design = editorial) */
 .cover-ed { text-align: center; }
 .ed-glow { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; z-index: 0; }
@@ -180,13 +235,6 @@ ol.steps li::before { content: counter(step); position: absolute; left: 0; top: 
 .ed-line { height: 0.4mm; }
 .ed-tag-text { font-family: var(--heading); font-weight: 700; font-size: 16pt; line-height: 1.25; padding: 0 4mm; }
 
-.mk-foot { position: absolute; left: 11mm; bottom: 9mm; width: 22mm; height: 0.6mm; opacity: 0.7; }
-/* Luz suave en diagonal: la tapa no es un color plano. */
-.mk-light { position: absolute; left: 0; top: 0; width: 70mm; height: 96mm;
-  background: linear-gradient(118deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.06) 28%, rgba(255,255,255,0) 46%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.16) 100%); }
-/* Lomo: sombra donde dobla la tapa y el brillo fino del pliegue. */
-.mk-spine { position: absolute; left: 0; top: 0; width: 8mm; height: 96mm;
-  background: linear-gradient(to right, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.18) 32%, rgba(255,255,255,0.22) 52%, rgba(255,255,255,0.04) 62%, rgba(0,0,0,0.10) 78%, rgba(0,0,0,0) 100%); }
 .deco { position: absolute; }
 
 /* Checklist / workbook */

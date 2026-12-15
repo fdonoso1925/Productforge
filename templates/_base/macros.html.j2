@@ -33,7 +33,10 @@
 
 {% macro toc(entries, labels) -%}
 <section class="toc">
+  <div class="toc-kicker"></div>
   <h1>{{ labels.toc }}</h1>
-  <ol>{% for e in entries %}<li><a href="#{{ e.id }}">{{ e.title }}</a></li>{% endfor %}</ol>
+  <ol>{% for e in entries %}<li class="{{ 'toc-ch' if e.get('num') else 'toc-plain' }}">
+    <a href="#{{ e.id }}">{% if e.get('num') %}<span class="toc-num">{{ e.num }}</span><span class="toc-body"><span class="toc-label">{{ e.label }}</span><span class="toc-title">{{ e.title }}</span></span>{% else %}<span class="toc-num"></span><span class="toc-body"><span class="toc-title">{{ e.title }}</span></span>{% endif %}</a><a class="toc-page" href="#{{ e.id }}"></a>
+  </li>{% endfor %}</ol>
 </section>
 {%- endmacro %}
