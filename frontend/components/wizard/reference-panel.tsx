@@ -64,7 +64,7 @@ export function ReferencePanel({
   const host = value ? referenceHost(value) : null;
 
   return (
-    <section className="flex max-w-2xl flex-col gap-3 rounded-xl border p-4" aria-label={t("title")}>
+    <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4" aria-label={t("title")}>
       <div className="flex items-start gap-2">
         <Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div>
@@ -143,7 +143,7 @@ export function ReferencePanel({
               {t("remove")}
             </Button>
           </div>
-          {notSales && <p className="text-amber-700 dark:text-amber-400">{t("notSales")}</p>}
+          {notSales && <p className="text-warning">{t("notSales")}</p>}
           {truncated && <p className="text-xs text-muted-foreground">{t("truncated")}</p>}
           <dl className="grid gap-2 sm:grid-cols-[8rem_1fr]">
             <Row label={t("fields.audience")} value={value.audience} />

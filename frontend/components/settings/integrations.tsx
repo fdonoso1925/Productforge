@@ -37,7 +37,7 @@ export function IntegrationsSection() {
           {PROVIDERS.map((p) => (
             <li
               key={p}
-              className={`rounded-full border px-3 py-1 ${data[p].connected ? "border-primary/60 text-primary" : "border-border text-muted-foreground"}`}
+              className={`rounded-full border px-3 py-1 ${data[p].connected ? "border-primary/60 text-brand" : "border-border text-muted-foreground"}`}
             >
               {t(`${p}.title`)}: {data[p].connected ? t("connected") : t("notConnected")}
             </li>

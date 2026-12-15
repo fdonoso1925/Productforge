@@ -84,7 +84,7 @@ export function DriveStatus({ productId, refreshKey }: { productId: string; refr
           href={data.folder_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1 text-primary underline underline-offset-2"
+          className="flex items-center gap-1 text-brand underline underline-offset-2"
         >
           {t("openFolder")}
           <ExternalLink className="size-3.5" aria-hidden />

@@ -36,12 +36,12 @@ export function StepFormat({ state, update, nav }: StepProps) {
           return (
             <div
               key={format}
-              className={`flex flex-col gap-2 rounded-xl border p-4 transition-colors ${
+              className={`flex flex-col gap-2 rounded-2xl border bg-card p-4 transition-[border-color,background-color,box-shadow] duration-200 ${
                 isMain
                   ? "border-primary ring-2 ring-primary/30"
                   : isExtra
                     ? "border-primary/60 bg-primary/5"
-                    : "hover:bg-muted/60"
+                    : "hover:border-primary/40"
               } ${blocked ? "opacity-50" : ""}`}
             >
               <button
@@ -52,7 +52,7 @@ export function StepFormat({ state, update, nav }: StepProps) {
                 className="flex gap-3 text-left disabled:cursor-not-allowed"
               >
                 <Icon
-                  className="mt-0.5 size-5 shrink-0 text-primary"
+                  className="mt-0.5 size-5 shrink-0 text-brand"
                   aria-hidden
                 />
                 <span className="flex min-w-0 flex-col gap-1">
@@ -64,7 +64,7 @@ export function StepFormat({ state, update, nav }: StepProps) {
                       </span>
                     )}
                     {isExtra && (
-                      <span className="rounded-full border border-primary/60 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                      <span className="rounded-full border border-primary/60 px-2 py-0.5 text-[11px] font-semibold text-brand">
                         {t("included")}
                       </span>
                     )}
@@ -78,7 +78,7 @@ export function StepFormat({ state, update, nav }: StepProps) {
                 <button
                   type="button"
                   onClick={() => update(makeMain(pick, format))}
-                  className="self-start text-xs font-medium text-primary hover:underline"
+                  className="self-start text-xs font-medium text-brand hover:underline"
                 >
                   {t("makeMain")}
                 </button>

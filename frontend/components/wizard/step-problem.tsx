@@ -82,8 +82,8 @@ export function StepProblem({ state, update, nav }: StepProps) {
                 type="button"
                 aria-pressed={selected}
                 onClick={() => update({ problem: p })}
-                className={`flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors ${
-                  selected ? "border-primary ring-2 ring-primary/30" : "hover:bg-muted/60"
+                className={`flex flex-col gap-2 rounded-2xl border bg-card p-4 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
+                  selected ? "border-primary bg-primary/8 ring-2 ring-primary/30" : "hover:border-primary/40"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -104,7 +104,7 @@ export function StepProblem({ state, update, nav }: StepProps) {
           <button
             type="button"
             onClick={() => update({ problem: { ...EMPTY } })}
-            className="rounded-xl border border-dashed p-4 text-left text-sm text-muted-foreground hover:bg-muted/60"
+            className="rounded-2xl border border-dashed p-4 text-left text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
           >
             + {t("own")}
           </button>
@@ -112,7 +112,7 @@ export function StepProblem({ state, update, nav }: StepProps) {
       )}
 
       {problem && !loading && (
-        <div className="grid gap-4 rounded-xl border bg-muted/30 p-4 md:grid-cols-2">
+        <div className="grid gap-4 rounded-2xl border bg-card p-4 md:grid-cols-2">
           <h3 className="font-medium md:col-span-2">{t("edit")}</h3>
           <Field label={t("titleField")} className="md:col-span-2">
             <Input maxLength={500} value={problem.title} onChange={(e) => edit({ title: e.target.value })} />

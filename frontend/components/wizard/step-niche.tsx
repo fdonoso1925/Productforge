@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Globe } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,18 +29,22 @@ export function StepNiche({ niches, state, update, nav }: StepProps & { niches: 
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">{t("market")}</legend>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           {MARKETS.map((m) => (
             <button
               key={m}
               type="button"
               aria-pressed={state.market === m}
               onClick={() => state.market !== m && set({ market: m, niche: "", reference: null })}
-              className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${
-                state.market === m ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
+              className={`flex items-center gap-3 rounded-2xl border bg-card p-4 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
+                state.market === m ? "border-primary bg-primary/8 ring-2 ring-primary/30" : "hover:border-primary/40"
               }`}
             >
-              {tm(m)}
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-brand" aria-hidden>
+                <Globe className="size-5" />
+              </span>
+              <span className="flex-1 font-semibold">{tm(m)}</span>
+              {state.market === m && <Check className="size-5 text-brand" aria-hidden />}
             </button>
           ))}
         </div>
@@ -54,8 +59,8 @@ export function StepNiche({ niches, state, update, nav }: StepProps & { niches: 
               type="button"
               aria-pressed={state.niche === n.name}
               onClick={() => n.name !== state.niche && set({ niche: n.name })}
-              className={`rounded-lg border px-3 py-2 text-sm transition-colors ${
-                state.niche === n.name ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted"
+              className={`rounded-full border px-3.5 py-2 text-sm transition-colors duration-150 ${
+                state.niche === n.name ? "border-primary bg-primary/15 font-semibold text-foreground" : "bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
               }`}
             >
               {n.name}

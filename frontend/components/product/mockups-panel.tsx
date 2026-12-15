@@ -45,7 +45,7 @@ export function MockupsPanel({ productId }: { productId: string }) {
   };
 
   return (
-    <section className="glass flex flex-col gap-4 rounded-[20px] p-4" aria-label={t("title")}>
+    <section className="glass flex flex-col gap-4 rounded-2xl p-4" aria-label={t("title")}>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex max-w-xl flex-col gap-1">
           <h2 className="flex items-center gap-2 font-semibold">
@@ -62,7 +62,7 @@ export function MockupsPanel({ productId }: { productId: string }) {
       {urls && (
         <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {KINDS.filter((kind) => urls[kind]).map((kind, index, shown) => (
-            <li key={kind} className="flex flex-col gap-2 rounded-[16px] bg-white/5 p-3">
+            <li key={kind} className="flex flex-col gap-2 rounded-xl bg-foreground/5 p-3">
               <PreviewThumb
                 items={shown.map((k) => ({ src: urls[k]!, alt: t(`kinds.${k}`), download: `mockup-${k}.png` }))}
                 index={index}
@@ -77,7 +77,7 @@ export function MockupsPanel({ productId }: { productId: string }) {
                   target="_blank"
                   rel="noreferrer"
                   aria-label={t("download", { kind: t(`kinds.${kind}`) })}
-                  className="inline-flex size-8 items-center justify-center rounded-lg border hover:bg-white/10"
+                  className="inline-flex size-8 items-center justify-center rounded-lg border hover:bg-foreground/10"
                 >
                   <Download className="size-4" aria-hidden />
                 </a>

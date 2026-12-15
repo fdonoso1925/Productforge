@@ -21,21 +21,40 @@
     "audience": "Sugerir públicos com IA",
     "angles": "Sugerir ângulos com IA",
     "batch": "Criar lote com IA",
-    "retry": "Tentar novamente com IA"
+    "retry": "Tentar novamente com IA",
+    "confirmHint": "O que você fez neste navegador será apagado e você começa do zero. Não dá para desfazer."
   },
   "app": {
     "name": "Productos Aurora",
     "tagline": "Produtos digitais low ticket que resolvem um problema específico."
   },
   "login": {
-    "title": "Entrar",
-    "subtitle": "Entre com seu email e senha.",
+    "title": "Que bom te ver de novo",
+    "subtitle": "Entre com seu email e senha para continuar criando.",
     "email": "Email",
     "password": "Senha",
     "submit": "Entrar",
     "signingIn": "Entrando…",
     "error": "Email ou senha incorretos.",
-    "privacy": "Privacidade"
+    "privacy": "Privacidade",
+    "emailPlaceholder": "voce@email.com",
+    "showPassword": "Mostrar senha",
+    "hidePassword": "Ocultar senha",
+    "panelLabel": "O que você pode fazer",
+    "eyebrow": "Seu estúdio criativo com IA",
+    "headline": "De uma ideia a um produto pronto para vender, em uma tarde.",
+    "benefit1": {
+      "title": "Pacotes completos",
+      "text": "Principal, 3 order bumps e 2 bônus diagramados e prontos para baixar."
+    },
+    "benefit2": {
+      "title": "Anúncios e página de vendas",
+      "text": "Criativos para a Meta no verde e uma página feita para converter."
+    },
+    "benefit3": {
+      "title": "Resultados à vista",
+      "text": "Campanhas, vendas da Hotmart e o que funciona melhor, em um só lugar."
+    }
   },
   "home": {
     "welcome": "Olá, {email}",
@@ -45,7 +64,7 @@
     "signOut": "Sair",
     "newProduct": "Novo pacote",
     "newProductHint": "Escolha um nicho e em menos de 2 minutos o pacote está a caminho.",
-    "history": "Ver histórico",
+    "history": "Ver todo o histórico",
     "settings": "Configurações",
     "ads": "Anúncios",
     "greeting": "Olá, {name}",
@@ -58,17 +77,20 @@
     "newShort": "Novo",
     "createAds": "Criar anúncios",
     "view": "Ver",
-    "empty": "Você ainda não tem produtos.",
+    "empty": "Você ainda não tem produtos",
     "noResults": "Sem resultados",
     "library": "Sua biblioteca · {count} produtos",
-    "tagline": "Um pouco a cada noite constrói grandes coisas. Seu próximo pacote espera sob a luminária.",
+    "tagline": "Isto é o que está acontecendo no seu estúdio. O que vamos criar hoje?",
     "continueTitle": "Continuar de onde parou",
     "continueCta": "Continuar",
     "filterAll": "Tudo",
     "filters": "Filtrar por status",
     "shown": "{count} produtos",
     "allLanguages": "Todos os idiomas",
-    "filterLanguage": "Filtrar por idioma"
+    "filterLanguage": "Filtrar por idioma",
+    "createNew": "Criar novo",
+    "emptyHint": "Escolha um nicho e em poucos minutos você tem o principal, 3 order bumps e 2 bônus prontos para revisar.",
+    "noResultsHint": "Tente outro idioma ou status."
   },
   "locale": {
     "switch": "Ver en español"
@@ -90,7 +112,9 @@
       "previous": "Anterior",
       "next": "Próxima",
       "position": "{n} de {total}"
-    }
+    },
+    "dismiss": "Fechar aviso",
+    "cancel": "Cancelar"
   },
   "markets": {
     "pt-BR": "Português (Brasil)",
@@ -244,6 +268,25 @@
         "angle": "Enfoque",
         "tone": "Tom",
         "pains": "Dores"
+      }
+    },
+    "subtitle": "Cinco passos e a IA monta o pacote completo. Você pode voltar quando quiser.",
+    "progress": "Passo {current} de {total}",
+    "summary": {
+      "title": "Seu pacote",
+      "market": "Idioma",
+      "niche": "Nicho",
+      "problem": "Problema",
+      "formats": "Formatos",
+      "template": "Modelo",
+      "empty": "Ainda não escolhido",
+      "tipTitle": "Dica",
+      "tips": {
+        "niche": "Quanto mais específico o nicho, melhores problemas a IA propõe. «Mães de primeira viagem que trabalham» rende mais que «maternidade».",
+        "problem": "Escolha o problema que alguém pagaria para resolver nesta semana. Você pode ajustá-lo antes de seguir.",
+        "format": "O primeiro que você escolher é o principal. Some outros formatos se quiser que entrem com certeza como order bump ou bônus.",
+        "template": "O modelo define cores e fontes de todo o pacote. Trocar depois é grátis: só se diagrama de novo.",
+        "outline": "Revise títulos e promessas: é o que mais pesa na venda. Editar aqui não gasta IA."
       }
     }
   },
@@ -437,6 +480,27 @@
       "score": "Revisão do editor: {score}/10",
       "rewritten": "Revisão do editor: {from}/10 → reescrita, agora {to}/10",
       "noIssues": "Sem observações: pronta para vender."
+    },
+    "generation": {
+      "eta": "Faltam uns {minutes} min",
+      "etaUnknown": "Calculando o tempo…",
+      "leave": "Pode sair desta tela: seguimos trabalhando e avisamos no sino quando estiver pronto."
+    },
+    "quality": {
+      "title": "Checklist de qualidade",
+      "chip": "Nota {score}/10",
+      "allReady": "{count} de {total} peças prontas",
+      "pieceScore": "{title}: {score}/10",
+      "noReviews": "O editor-chefe ainda não deixou notas para estas peças.",
+      "adjustTitle": "Quer ajustar algo?",
+      "adjustHint": "Troque modelo, tom, público ou formatos em uma nova versão. O que não muda o conteúdo não gasta IA.",
+      "adjust": "Ajustar o pacote",
+      "versions": "Ver versões"
+    },
+    "viewer": {
+      "preview": "Pré-visualizar",
+      "newTab": "Abrir em nova aba",
+      "close": "Fechar"
     }
   },
   "history": {
@@ -453,7 +517,7 @@
     "clear": "Limpar filtros",
     "results": "{count, plural, one {# pacote} other {# pacotes}}",
     "empty": "Nenhum pacote encontrado.",
-    "emptyNew": "Criar um pacote",
+    "emptyNew": "Novo produto",
     "loadMore": "Carregar mais",
     "derived": "Versão derivada",
     "status": {
@@ -462,7 +526,20 @@
       "generating": "Gerando",
       "ready": "Pronto",
       "error": "Com erros"
-    }
+    },
+    "view": "Visualização",
+    "viewGrid": "Ver em grade",
+    "viewTable": "Ver em tabela",
+    "activeFilters": "{count, plural, one {# filtro ativo} other {# filtros ativos}}",
+    "emptyFiltered": "Tente outros filtros ou limpe-os para ver tudo.",
+    "colProduct": "Produto",
+    "colStatus": "Status",
+    "colDate": "Data",
+    "actions": "Ações",
+    "actionsFor": "Ações de «{name}»",
+    "open": "Abrir",
+    "createAds": "Criar anúncios",
+    "createPage": "Criar página de vendas"
   },
   "privacy": {
     "title": "Política de privacidade",
@@ -614,6 +691,15 @@
       "empty": "Sem dado",
       "savedNotice": "Alterações salvas.",
       "editHint": "Altere só o que precisar: os campos que você deixar vazios mantêm o valor salvo."
+    },
+    "signOutHint": "Encerra a sessão só neste navegador.",
+    "appearance": {
+      "title": "Aparência",
+      "hint": "Escolha como o app aparece. Fica salvo neste navegador.",
+      "theme": "Tema",
+      "dark": "Escuro",
+      "light": "Claro",
+      "language": "Idioma da interface"
     }
   },
   "ads": {
@@ -1106,6 +1192,13 @@
         "none": "Ainda sem dados suficientes para ordenar"
       }
     },
+    "imagesStatus": {
+      "title": "Fotos",
+      "free": "{name} (grátis)",
+      "off": "{name} desligado (sem gasto)",
+      "paid": "{name}: hoje US$ {spent} de US$ {cap}",
+      "exhausted": "sem cota hoje, usa-se a reserva"
+    },
     "images": {
       "title": "Imagens para criar por conta própria",
       "hint": "Para cada anúncio: buscas prontas no Pixabay (grátis) e um prompt de qualidade para gerá-la no Gemini, ChatGPT ou Midjourney. Envie a imagem de que gostar e o anúncio é recomposto com ela, sem IA.",
@@ -1430,7 +1523,85 @@
     "createAdsHint": "Criativos para Meta Ads prontos para subir",
     "campaigns": "Campanhas",
     "results": "Resultados",
-    "more": "Mais"
+    "more": "Mais",
+    "newProduct": "Novo produto",
+    "expand": "Expandir menu",
+    "collapse": "Recolher menu",
+    "usage": "IA este mês",
+    "usageHint": "Custo registrado, sem limite",
+    "account": "Sua conta",
+    "themeLight": "Mudar para o modo claro",
+    "themeDark": "Mudar para o modo escuro",
+    "privacy": "Privacidade",
+    "signOut": "Sair",
+    "openMenu": "Abrir menu",
+    "crumbs": {
+      "label": "Você está em",
+      "home": "Início",
+      "history": "Histórico",
+      "newProduct": "Novo produto",
+      "ads": "Anúncios",
+      "pages": "Páginas",
+      "results": "Resultados",
+      "settings": "Ajustes",
+      "new": "Novo",
+      "package": "Pacote",
+      "batch": "Lote",
+      "page": "Página",
+      "detail": "Detalhe",
+      "social": "Redes sociais",
+      "set": "Posts"
+    },
+    "search": {
+      "open": "Buscar",
+      "placeholder": "Buscar pacotes, anúncios, páginas…",
+      "hint": "Digite para buscar por título ou nicho.",
+      "empty": "Não encontramos nada com esse texto.",
+      "all": "Ver tudo o que coincide com «{q}» no histórico",
+      "product": "Pacote",
+      "batch": "Anúncios",
+      "page": "Página"
+    },
+    "notifications": {
+      "label": "Avisos",
+      "labelNew": "Avisos: {count} novos",
+      "title": "Atividade recente",
+      "loading": "Carregando…",
+      "empty": "Ainda não há atividade. Quando você gerar algo, avisamos aqui.",
+      "kinds": {
+        "generate": "Geração do pacote",
+        "regenerate_item": "Nova versão de uma peça",
+        "remodel": "Remodelação do pacote",
+        "duplicate_market": "Pacote em outro idioma",
+        "ad_plan": "Lote de anúncios",
+        "ad_render": "Composição de anúncios",
+        "ad_iterate": "Novas variações de anúncios",
+        "ad_video": "Vídeo do anúncio",
+        "ad_meta_publish": "Envio para a Meta",
+        "page_generate": "Página de vendas",
+        "social_plan": "Posts para redes",
+        "social_publish": "Publicação nas redes"
+      },
+      "status": {
+        "queued": "Na fila",
+        "running": "Em andamento",
+        "done": "Pronto",
+        "error": "Com erros",
+        "cancelled": "Cancelado"
+      }
+    },
+    "help": {
+      "label": "Ajuda",
+      "title": "Como funciona",
+      "tip1": "Crie um pacote: você escolhe nicho, problema e formatos, e a IA monta o principal, 3 order bumps e 2 bônus.",
+      "tip2": "Revise cada peça no pacote: dá para gerar de novo, remodelar o pacote ou criar outra versão.",
+      "tip3": "Com o pacote pronto, crie anúncios para a Meta e uma página de vendas na aba «Vender».",
+      "tip4": "Em Resultados você vê campanhas, vendas da Hotmart e o que mais funciona.",
+      "shortcuts": "Atalhos: Ctrl K ou / para buscar."
+    },
+    "social": "Redes sociais",
+    "createSocial": "Posts para redes",
+    "createSocialHint": "Imagens, carrosséis e reels para Instagram e Facebook"
   },
   "detail": {
     "backHistory": "Voltar ao histórico",
@@ -1544,6 +1715,133 @@
       "sales": "Vendas",
       "profit": "Rentabilidade",
       "learning": "Aprendizado"
+    },
+    "subtitle": "Suas campanhas, vendas e o que funciona melhor, em um só lugar."
+  },
+  "social": {
+    "back": "Voltar para Redes sociais",
+    "notFound": "Não encontramos estes posts.",
+    "kinds": {
+      "image": "Imagem",
+      "carousel": "Carrossel",
+      "reel": "Reel"
+    },
+    "kindsCount": {
+      "image": "{count, plural, one {# imagem} other {# imagens}}",
+      "carousel": "{count, plural, one {# carrossel} other {# carrosséis}}",
+      "reel": "{count, plural, one {# reel} other {# reels}}"
+    },
+    "purposes": {
+      "value": "Valor",
+      "sale": "Venda"
+    },
+    "networks": {
+      "instagram": "Instagram",
+      "facebook": "Facebook"
+    },
+    "setStatus": {
+      "planning": "Criando",
+      "review": "Para revisar",
+      "error": "Com erros"
+    },
+    "postStatus": {
+      "planned": "Na fila",
+      "rendering": "Compondo",
+      "review": "Para revisar",
+      "approved": "Publicando em breve",
+      "scheduled": "Agendado",
+      "publishing": "Publicando",
+      "published": "Publicado",
+      "partial": "Publicado em parte",
+      "error": "Com erros",
+      "discarded": "Descartado"
+    },
+    "list": {
+      "title": "Redes sociais",
+      "hint": "Posts orgânicos para o seu Instagram e a sua página do Facebook, criados a partir dos seus produtos. Nada é publicado sem o seu OK.",
+      "new": "Criar posts",
+      "empty": "Você ainda não criou posts. Escolha um produto e o app propõe imagens, carrosséis e reels."
+    },
+    "status": {
+      "missing": "Para publicar, conecte a Meta (página do Facebook e Instagram) em Ajustes.",
+      "settings": "Ir para Ajustes",
+      "page": "Página: {name}",
+      "instagram": "Instagram: @{name}",
+      "noInstagram": "Sem Instagram vinculado",
+      "quota": "hoje {used} de {total} posts no Instagram"
+    },
+    "wizard": {
+      "title": "Criar posts",
+      "hint": "A IA escreve posts do seu produto e o app os compõe com as suas cores. Depois você revisa, edita e aprova um por um.",
+      "back": "Voltar",
+      "productTitle": "Produto",
+      "productLabel": "De qual produto?",
+      "productPick": "Escolha um produto",
+      "productHint": "Só aparecem os pacotes prontos.",
+      "noProducts": "Você ainda não tem pacotes prontos.",
+      "countsTitle": "Quantos posts?",
+      "countsHint": "Imagem para o feed (4:5), carrossel de 3 a 7 lâminas e reel vertical de uns 17 segundos.",
+      "kindHint": {
+        "image": "Uma dica, um erro comum ou uma pergunta, com foto do nicho.",
+        "carousel": "Um passo a passo ou uma lista para salvar.",
+        "reel": "Vídeo animado com música, no mesmo estilo dos seus anúncios."
+      },
+      "less": "Remover {kind}",
+      "more": "Adicionar {kind}",
+      "countsNone": "Escolha pelo menos um post.",
+      "countsTooMany": "No máximo {max} posts por vez.",
+      "countsTotal": "{total} posts no total.",
+      "mix": "Um a cada três apresenta o seu produto; os demais entregam valor do nicho (assim a conta não parece um catálogo).",
+      "link": "Link de compra (opcional)",
+      "linkHint": "Vai no final dos posts de venda no Facebook. No Instagram os links não são clicáveis: o texto diz «link na bio».",
+      "linkInvalid": "Deve começar com https:// e ter um domínio.",
+      "create": "Criar posts",
+      "confirm": "Confirmar (usa IA)",
+      "createHint": "Usa IA para escrever. Leva alguns minutos; você pode sair desta tela."
+    },
+    "view": {
+      "writing": "A IA está escrevendo os posts…",
+      "composing": "Compondo imagens e vídeos…",
+      "failed": "Não foi possível criar os posts. {reason}",
+      "reviewHint": "Revise cada post: você pode corrigir o texto e as hashtags. Ao aprovar, escolhe onde e quando publicar.",
+      "discarded": "{count, plural, one {# post descartado} other {# posts descartados}}"
+    },
+    "card": {
+      "loadingPreview": "Carregando prévia…",
+      "noPreview": "Sem prévia: clique em «Recompor».",
+      "composing": "Compondo…",
+      "slideAlt": "Lâmina {n} de {total}",
+      "prev": "Lâmina anterior",
+      "next": "Próxima lâmina",
+      "scheduledFor": "Agendado para {when}",
+      "seeOn": "Ver no {network}",
+      "publishedOn": "Publicado no {network}",
+      "failedOn": "{network} falhou: {reason}",
+      "caption": "Texto do post",
+      "captionHint": "{count} de {max} caracteres. As hashtags vão à parte.",
+      "linkOnFacebook": "No Facebook, o seu link de compra é adicionado no final.",
+      "hashtags": "Hashtags",
+      "hashtagsHint": "{count} hashtags (entre {min} e {max}), separadas por espaços.",
+      "save": "Salvar texto",
+      "undo": "Desfazer",
+      "saveHint": "Sem IA. Passa pelas mesmas regras e pelo semáforo.",
+      "approveTitle": "Publicar",
+      "now": "Agora",
+      "later": "Agendar",
+      "when": "Data e hora",
+      "whenHint": "Hora deste computador. Até 60 dias à frente.",
+      "saveFirst": "Salve o texto antes de publicar.",
+      "redBlocked": "Tem observações graves de políticas: corrija o texto antes.",
+      "publishNow": "Aprovar e publicar agora",
+      "schedule": "Aprovar e agendar",
+      "retry": "Tentar de novo o que falhou",
+      "confirm": "Confirmar: será publicado",
+      "unschedule": "Tirar da agenda",
+      "rerender": "Recompor",
+      "rerenderHint": "Monta de novo a imagem ou o vídeo (outra foto, se houver), sem IA.",
+      "discard": "Descartar",
+      "schedulePast": "Escolha um horário futuro (pelo menos daqui a 2 minutos).",
+      "scheduleFar": "É possível agendar até 60 dias à frente."
     }
   }
 }

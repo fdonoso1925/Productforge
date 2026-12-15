@@ -25,7 +25,7 @@ import {
   statusTone,
 } from "@/lib/campaigns";
 
-const SELECT = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 /** Todas las campañas de la cuenta de Meta con sus métricas (solo lectura, en vivo). */
@@ -102,13 +102,13 @@ export function CampaignsView() {
   const totals = data?.totals;
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
+    <section className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 md:px-10 md:py-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-[26px] font-bold">
+          <h2 className="flex items-center gap-2 text-xl font-semibold">
             <BarChart3 className="size-6" aria-hidden />
             {t("title")}
-          </h1>
+          </h2>
           <p className="text-sm text-muted-foreground">{t("hint")}</p>
           {data && (
             <p className="mt-1 text-xs text-muted-foreground">
@@ -128,7 +128,7 @@ export function CampaignsView() {
       {notConnected && (
         <p className="rounded-lg border p-4 text-sm text-muted-foreground">
           {t("notConnected")}{" "}
-          <Link href="/settings" className="text-primary underline underline-offset-2">
+          <Link href="/settings" className="text-brand underline underline-offset-2">
             {t("connectLink")}
           </Link>
         </p>
@@ -184,7 +184,7 @@ export function CampaignsView() {
                 [t("metrics.roas"), formatMetric(totals.roas, "ratio")],
               ] as const
             ).map(([label, value]) => (
-              <div key={label} className="glass rounded-[18px] p-4">
+              <div key={label} className="glass rounded-2xl p-4">
                 <dt className="text-xs text-muted-foreground">{label}</dt>
                 <dd className="mt-1 text-xl font-bold tabular-nums">{value}</dd>
               </div>
@@ -236,7 +236,7 @@ export function CampaignsView() {
           )}
         </>
       )}
-    </main>
+    </section>
   );
 }
 
@@ -327,7 +327,7 @@ function CampaignPanel({
           href={adsManagerUrl(accountId, campaign.id)}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1.5 text-primary underline underline-offset-2"
+          className="inline-flex items-center gap-1.5 text-brand underline underline-offset-2"
         >
           {t("openInAdsManager")}
           <ExternalLink className="size-3.5" aria-hidden />

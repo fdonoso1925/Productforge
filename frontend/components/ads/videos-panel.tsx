@@ -14,7 +14,7 @@ import { createClient } from "@/lib/supabase/client";
 import { PolicyBadge } from "./policy-badge";
 
 const POLL_MS = 3000;
-const SELECT = "h-10 w-full min-w-0 rounded-[12px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT = "h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 text-sm font-semibold";
 const RATIOS: VideoRatio[] = ["9x16", "4x5"];
 
 /**
@@ -128,7 +128,7 @@ export function VideosPanel({ batch }: { batch: BatchRow }) {
   };
 
   return (
-    <section className="glass flex flex-col gap-4 rounded-[20px] p-4" aria-label={t("title")}>
+    <section className="glass flex flex-col gap-4 rounded-2xl p-4" aria-label={t("title")}>
       <div className="flex max-w-2xl flex-col gap-1">
         <h2 className="flex items-center gap-2 font-semibold">
           <Clapperboard className="size-4" aria-hidden />
@@ -197,7 +197,7 @@ export function VideosPanel({ batch }: { batch: BatchRow }) {
           {videos.map((video) => {
             const media = urls[video.id];
             return (
-              <li key={video.id} className="flex flex-col gap-3 rounded-[16px] bg-white/5 p-3">
+              <li key={video.id} className="flex flex-col gap-3 rounded-xl bg-foreground/5 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{tan(video.angle)}</Badge>
                   <Badge variant="outline">{t(`ratios.${video.ratio}`)}</Badge>
@@ -212,11 +212,11 @@ export function VideosPanel({ batch }: { batch: BatchRow }) {
                     controls
                     playsInline
                     preload="none"
-                    className={`w-full rounded-[12px] bg-black ${video.ratio === "9x16" ? "aspect-[9/16]" : "aspect-[4/5]"}`}
+                    className={`w-full rounded-lg bg-black ${video.ratio === "9x16" ? "aspect-[9/16]" : "aspect-[4/5]"}`}
                   />
                 ) : (
                   <div
-                    className={`flex w-full items-center justify-center rounded-[12px] bg-black/30 p-4 text-center text-sm text-muted-foreground ${
+                    className={`flex w-full items-center justify-center rounded-lg bg-black/30 p-4 text-center text-sm text-muted-foreground ${
                       video.ratio === "9x16" ? "aspect-[9/16]" : "aspect-[4/5]"
                     }`}
                   >
@@ -248,7 +248,7 @@ export function VideosPanel({ batch }: { batch: BatchRow }) {
                       download={video.filename}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-white/10"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-foreground/10"
                     >
                       <Download className="size-3.5" aria-hidden />
                       {t("download")}

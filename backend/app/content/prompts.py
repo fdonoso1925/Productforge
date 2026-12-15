@@ -32,6 +32,9 @@ class PromptLibrary:
     def ads_system(self, market: Market) -> str:
         return _read(self.root / market / "ads" / "system.md")
 
+    def social_system(self, market: Market) -> str:
+        return _read(self.root / market / "social" / "system.md")
+
     def pages_system(self, market: Market) -> str:
         return _read(self.root / market / "pages" / "system.md")
 

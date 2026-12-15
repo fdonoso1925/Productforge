@@ -55,10 +55,10 @@ export function StepTemplate({ state, update, nav }: StepProps) {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => update({ templateId: tpl.id })}
-                      className={`flex flex-col overflow-hidden rounded-xl border text-left transition-shadow ${
+                      className={`flex flex-col overflow-hidden rounded-2xl border bg-card text-left transition-[border-color,box-shadow,transform] duration-200 ${
                         selected
                           ? "border-primary ring-2 ring-primary/40"
-                          : "hover:shadow-md"
+                          : "hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-pop"
                       }`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element -- miniatura servida por el backend */}

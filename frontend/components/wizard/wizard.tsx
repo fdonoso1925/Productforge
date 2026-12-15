@@ -1,8 +1,10 @@
 "use client";
 
+import { Lightbulb, PackageCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
-import { Link } from "@/i18n/navigation";
+import { Stepper } from "@/components/ui/stepper";
+import { useTemplateNames } from "@/lib/template-names";
 import type { CoverSpec, Format, Market, Niche, PackageOutline, Problem, SalesReference } from "@/lib/types";
 import { DraftGate, DraftNotice, useDraft } from "./draft";
 import { StepFormat } from "./step-format";
@@ -46,7 +48,6 @@ function PackageForm({ niches, defaultMarket, draftKey }: Props) {
   const restored = draft.initial?.state?.cover ? draft.initial : null;
   const [busy, setBusy] = useState(false);
   const t = useTranslations("wizard");
-  const tApp = useTranslations("app");
   const [step, setStep] = useState(restored?.step ?? 0);
   const [state, setState] = useState<WizardState>(restored?.state ?? {
     market: defaultMarket,
@@ -77,41 +78,78 @@ function PackageForm({ niches, defaultMarket, draftKey }: Props) {
     : step === 4 && state.built?.key !== inputsKey(state) ? 3 : step;
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
-      <header className="flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-[26px] font-bold">{t("title")}</h1>
-          <Link href="/" className="text-sm text-muted-foreground hover:underline">
-            {tApp("name")}
-          </Link>
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 pt-6 md:px-10 md:pt-8">
+      <header className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">{t("title")}</h1>
+            <p className="mt-1 text-[15px] text-muted-foreground">{t("subtitle")}</p>
+          </div>
+          <DraftNotice draft={draft} value={state.niche || state.reference || state.market !== defaultMarket || restored
+            ? { state, step: safeStep } : null} busy={busy} />
         </div>
-        <DraftNotice draft={draft} value={state.niche || state.reference || state.market !== defaultMarket || restored
-          ? { state, step: safeStep } : null} busy={busy} />
-        <ol className="grid grid-cols-5 gap-2" aria-label={t("title")}>
-          {STEPS.map((name, i) => (
-            <li key={name}>
-              <button
-                type="button"
-                onClick={() => i < step && go(() => i)}
-                disabled={busy || i > step}
-                aria-current={i === step ? "step" : undefined}
-                className={`w-full border-t-4 pt-2 text-left text-xs font-medium transition-colors sm:text-sm ${
-                  i <= step ? "border-primary text-foreground" : "border-muted text-muted-foreground"
-                }`}
-              >
-                {i + 1}. {t(`steps.${name}`)}
-              </button>
-            </li>
-          ))}
-        </ol>
+        <Stepper
+          label={t("title")}
+          progressLabel={t("progress", { current: step + 1, total: STEPS.length })}
+          steps={STEPS.map((name) => ({ key: name, label: t(`steps.${name}`) }))}
+          current={step}
+          onSelect={busy ? undefined : (i) => go(() => i)}
+        />
       </header>
 
-      {step === 0 && <StepNiche niches={niches} state={state} update={update} nav={nav} />}
-      {step === 1 && <StepProblem state={state} update={update} nav={nav} />}
-      {step === 2 && <StepFormat state={state} update={update} nav={nav} />}
-      {step === 3 && <StepTemplate state={state} update={update} nav={nav} />}
-      {step === 4 && <StepOutline state={state} update={update} nav={nav} />}
+      <div className="grid flex-1 gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-w-0">
+          {step === 0 && <StepNiche niches={niches} state={state} update={update} nav={nav} />}
+          {step === 1 && <StepProblem state={state} update={update} nav={nav} />}
+          {step === 2 && <StepFormat state={state} update={update} nav={nav} />}
+          {step === 3 && <StepTemplate state={state} update={update} nav={nav} />}
+          {step === 4 && <StepOutline state={state} update={update} nav={nav} />}
+        </div>
+        <WizardSummary state={state} step={STEPS[step]} />
+      </div>
     </main>
+  );
+}
+
+/** Columna derecha: lo elegido hasta ahora y un consejo para el paso actual. */
+function WizardSummary({ state, step }: { state: WizardState; step: (typeof STEPS)[number] }) {
+  const t = useTranslations("wizard.summary");
+  const tm = useTranslations("markets");
+  const tf = useTranslations("formats");
+  const templateName = useTemplateNames();
+  const rows = [
+    { label: t("market"), value: tm(state.market) },
+    { label: t("niche"), value: state.niche },
+    { label: t("problem"), value: state.problem?.title },
+    { label: t("formats"), value: [state.format, ...state.extraFormats].map((f) => tf(`${f}.name`)).join(" · ") },
+    { label: t("template"), value: templateName(state.templateId) },
+  ];
+  return (
+    <aside className="hidden flex-col gap-4 lg:flex" aria-label={t("title")}>
+      <div className="sticky top-20 flex flex-col gap-4">
+        <div className="glass rounded-2xl p-5">
+          <p className="flex items-center gap-2 font-heading text-sm font-semibold">
+            <PackageCheck className="size-4 text-brand" aria-hidden />
+            {t("title")}
+          </p>
+          <dl className="mt-4 flex flex-col gap-3 text-sm">
+            {rows.map((r) => (
+              <div key={r.label} className="flex flex-col gap-0.5">
+                <dt className="text-xs text-muted-foreground">{r.label}</dt>
+                <dd className={r.value ? "line-clamp-3 font-medium" : "text-muted-foreground/70"}>{r.value || t("empty")}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="rounded-2xl border border-primary/25 bg-primary/8 p-4 text-sm">
+          <p className="flex items-center gap-2 font-semibold text-brand">
+            <Lightbulb className="size-4" aria-hidden />
+            {t("tipTitle")}
+          </p>
+          <p className="mt-1.5 leading-relaxed text-muted-foreground">{t(`tips.${step}`)}</p>
+        </div>
+      </div>
+    </aside>
   );
 }
 

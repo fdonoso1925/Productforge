@@ -72,7 +72,7 @@ export function HotmartImagePanel({
   };
 
   return (
-    <section className="glass flex flex-col gap-4 rounded-[20px] p-4" aria-label={t("title")}>
+    <section className="glass flex flex-col gap-4 rounded-2xl p-4" aria-label={t("title")}>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex max-w-xl flex-col gap-1">
           <h2 className="flex items-center gap-2 font-semibold">
@@ -98,7 +98,7 @@ export function HotmartImagePanel({
       {urls && (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {VARIANTS.filter((variant) => urls[variant]).map((variant, index, shown) => (
-            <li key={variant} className="flex flex-col gap-2 rounded-[16px] bg-white/5 p-3">
+            <li key={variant} className="flex flex-col gap-2 rounded-xl bg-foreground/5 p-3">
               <PreviewThumb
                 items={shown.map((v) => ({ src: urls[v]!, alt: t(`variants.${v}`), download: `hotmart-${v}.jpg` }))}
                 index={index}
@@ -126,7 +126,7 @@ export function HotmartImagePanel({
                   target="_blank"
                   rel="noreferrer"
                   aria-label={t("download", { variant: t(`variants.${variant}`) })}
-                  className="inline-flex size-8 items-center justify-center rounded-lg border hover:bg-white/10"
+                  className="inline-flex size-8 items-center justify-center rounded-lg border hover:bg-foreground/10"
                 >
                   <Download className="size-4" aria-hidden />
                 </a>

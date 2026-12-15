@@ -13,7 +13,7 @@ import { ApiError, api } from "@/lib/api";
 import type { Market } from "@/lib/types";
 import { formatMetric } from "./results-panel";
 
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 export function InsightsView() {
   const t = useTranslations("ads.insights");
@@ -46,10 +46,10 @@ export function InsightsView() {
   }, [market, debouncedNiche]);
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
+    <section className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 md:px-10 md:py-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-bold">{t("title")}</h1>
+          <h2 className="text-xl font-semibold">{t("title")}</h2>
           <p className="text-sm text-muted-foreground">{t("hint")}</p>
         </div>
         <Link href="/ads" className="text-sm text-muted-foreground hover:underline">
@@ -121,7 +121,7 @@ export function InsightsView() {
           />
         </>
       )}
-    </main>
+    </section>
   );
 }
 
@@ -175,7 +175,7 @@ function Section({
                   <div className="flex flex-wrap items-center gap-2">
                     {label(item)}
                     {item.winner && (
-                      <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      <Badge variant="secondary" className="bg-success/15 text-success">
                         <Trophy aria-hidden />
                         {t("winner")}
                       </Badge>

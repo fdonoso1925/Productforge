@@ -1,10 +1,28 @@
 "use client";
 
-import { Download, FileArchive, Languages, Palette, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Circle,
+  Download,
+  ExternalLink,
+  Eye,
+  FileArchive,
+  Languages,
+  Loader2,
+  Palette,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  WandSparkles,
+  XCircle,
+} from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
-import { ErrorBox, Loading } from "@/components/wizard/step-nav";
+import { ErrorBox } from "@/components/wizard/step-nav";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge as StateBadge } from "@/components/ui/status-badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -50,6 +68,7 @@ export function ProductView({
   const tf = useTranslations("formats");
   const templateName = useTemplateNames();
   const th = useTranslations("history.status");
+  const tr = useTranslations("roles");
   const locale = useLocale();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +157,32 @@ export function ProductView({
     };
   }, [fetchAll, nonce]);
 
-  if (!data) return <Shell>{error ? <ErrorBox message={error} /> : <Loading text={tc("loading")} />}</Shell>;
+  if (!data)
+    return (
+      <Shell>
+        {error ? (
+          <ErrorBox message={error} onRetry={() => setNonce((n) => n + 1)} />
+        ) : (
+          <div className="flex flex-col gap-6" aria-busy="true">
+            <span role="status" className="sr-only">{tc("loading")}</span>
+            <div className="flex gap-5">
+              <Skeleton className="aspect-[3/4] w-28 rounded-xl" />
+              <div className="flex flex-1 flex-col gap-3 pt-2">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-8 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            </div>
+            <Skeleton className="h-11 w-80 max-w-full" />
+            <div className="grid gap-3 md:grid-cols-2">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-36 rounded-2xl" />
+              ))}
+            </div>
+          </div>
+        )}
+      </Shell>
+    );
 
   const { product, items, files, job } = data;
   const running = product.status === "generating" || (job && ["queued", "running"].includes(job.status));
@@ -190,9 +234,7 @@ export function ProductView({
       chips={
         <>
           <Badge variant="secondary">{tm(product.market)}</Badge>
-          <Badge variant={product.status === "error" ? "destructive" : product.status === "ready" ? "default" : "outline"}>
-            {product.status === "ready" ? td("ready") : th(product.status)}
-          </Badge>
+          <StateBadge status={product.status}>{product.status === "ready" ? td("ready") : th(product.status)}</StateBadge>
           <span className="text-xs text-muted-foreground">{templateName(product.template_id)} · {product.niche}</span>
         </>
       }
@@ -206,14 +248,13 @@ export function ProductView({
           label: td("updated"),
         },
       ]}
-      includes={{ title: td("includes"), items: (pieces.length ? pieces.map((p) => p.title) : items.map((i) => i.title)).slice(0, 8) }}
+      includes={settled ? undefined : { title: td("includes"), items: (pieces.length ? pieces.map((p) => p.title) : items.map((i) => i.title)).slice(0, 8) }}
       actions={
         settled ? (
           <>
             {zip && <DownloadButton file={zip} label={t("downloadZip")} primary />}
             <Button
-              variant={panel === "remodel" ? "default" : "outline"}
-              size="lg"
+              variant={panel === "remodel" ? "secondary" : "outline"}
               onClick={() => {
                 setPanel(panel === "remodel" ? null : "remodel");
                 setTab("versions");
@@ -223,8 +264,7 @@ export function ProductView({
               {ta("remodel")}
             </Button>
             <Button
-              variant={panel === "duplicate" ? "default" : "outline"}
-              size="lg"
+              variant={panel === "duplicate" ? "secondary" : "outline"}
               onClick={() => {
                 setPanel(panel === "duplicate" ? null : "duplicate");
                 setTab("versions");
@@ -244,7 +284,7 @@ export function ProductView({
       {running && job && <ProgressPanel job={job} items={items} />}
       {!running && job?.status === "error" && <ErrorBox message={t("failed", { error: job.error ?? "?" })} />}
       {!running && product.status === "error" && job?.status === "done" && (
-        <p className="rounded-lg bg-amber-500/10 p-3 text-sm">{t("partial")}</p>
+        <p className="rounded-lg bg-warning/10 p-3 text-sm">{t("partial")}</p>
       )}
       {actionError && <ErrorBox message={actionError} />}
 
@@ -267,25 +307,49 @@ export function ProductView({
           />
           <div role="tabpanel" id="product-panel" aria-labelledby={`product-tab-${tab}`} className="flex flex-col gap-6">
             {tab === "files" && (
-              <>
-                <div className="grid gap-3">
-                  {items.map((item) => (
-                    <ItemFiles
-                      key={item.id}
-                      item={item}
-                      files={files.filter((f) => f.product_item_id === item.id)}
-                      onRegenerate={() => regenerate(item)}
-                      review={reviews[item.id]}
+              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+                <div className="flex min-w-0 flex-col gap-6">
+                  {(["main", "order_bump", "bonus"] as const).map((role) => {
+                    const group = items.filter((i) => i.role === role);
+                    if (!group.length) return null;
+                    return (
+                      <section key={role} className="flex flex-col gap-3" aria-label={tr(role)}>
+                        <h2 className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+                          {tr(role)}
+                          <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{group.length}</span>
+                        </h2>
+                        <div className={role === "main" ? "grid gap-3" : "grid gap-3 md:grid-cols-2"}>
+                          {group.map((item) => (
+                            <ItemFiles
+                              key={item.id}
+                              item={item}
+                              featured={role === "main"}
+                              files={files.filter((f) => f.product_item_id === item.id)}
+                              onRegenerate={() => regenerate(item)}
+                              review={reviews[item.id]}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })}
+                  {product.commercial && (
+                    <CommercialCard
+                      sheet={product.commercial}
+                      files={files.filter((f) => !f.product_item_id && f.file_type !== "zip")}
                     />
-                  ))}
+                  )}
                 </div>
-                {product.commercial && (
-                  <CommercialCard
-                    sheet={product.commercial}
-                    files={files.filter((f) => !f.product_item_id && f.file_type !== "zip")}
-                  />
-                )}
-              </>
+                <QualityPanel
+                  items={items}
+                  reviews={reviews}
+                  onAdjust={() => {
+                    setPanel("remodel");
+                    setTab("versions");
+                  }}
+                  onVersions={() => setTab("versions")}
+                />
+              </div>
             )}
             {tab === "sell" && (
               <>
@@ -367,7 +431,7 @@ function ResumePanel({
 
 function Shell({ hero, children }: { hero?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-6 px-5 py-4 md:px-10 md:py-10">
+    <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-6 px-5 py-7 md:px-10 md:py-8">
       {hero}
       {children}
     </main>
@@ -376,40 +440,86 @@ function Shell({ hero, children }: { hero?: React.ReactNode; children: React.Rea
 
 const STAGE_PROGRESS: Record<string, number> = { adapting: 0, items: 0, commercial: 5, zip: 10, done: 15 };
 
+/**
+ * Pantalla de generación: animación, barra con degradado, cada pieza se marca al terminar, tiempo
+ * estimado (a partir de lo que ya tardaron las piezas listas) y el aviso de que se puede salir.
+ */
 function ProgressPanel({ job, items }: { job: JobRow; items: ItemRow[] }) {
   const t = useTranslations("product");
+  const tg = useTranslations("product.generation");
   const p = job.progress ?? {};
   const stage = p.stage ?? "items";
   const total = p.total || items.length || 1;
+  const done = p.done ?? 0;
   // Las piezas son ~85 % del trabajo; ficha comercial y ZIP, el resto.
-  const value = Math.round(((p.done ?? 0) / total) * 85 + (STAGE_PROGRESS[stage] ?? 0));
+  const value = Math.round((done / total) * 85 + (STAGE_PROGRESS[stage] ?? 0));
+  // El reloj se lee en un intervalo, no durante el render.
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, 15_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, []);
+  const elapsed = now ? Math.max(0, now - new Date(job.created_at).getTime()) : 0;
+  const minutesLeft = done > 0 && done < total ? Math.max(1, Math.round(((elapsed / done) * (total - done)) / 60_000)) : null;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("generating")}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <div className="flex justify-between text-sm">
-            <span>{t(`stages.${stage}`)}</span>
-            <span className="tabular-nums">{value}%</span>
-          </div>
-          <Progress value={value} />
+    <section className="glass relative overflow-hidden rounded-2xl p-5 md:p-7" aria-live="polite">
+      <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-72 rounded-full bg-primary/20 blur-3xl" />
+      <div className="relative flex flex-col gap-6 md:flex-row md:items-center">
+        <div className="relative grid size-20 shrink-0 place-items-center" aria-hidden>
+          <span className="animate-orbit absolute inset-0 rounded-full border-2 border-transparent border-t-primary border-r-[var(--info)]" />
+          <span className="absolute inset-2 rounded-full bg-primary/10" />
+          <span className="relative grid size-11 place-items-center rounded-xl bg-gradient-primary text-white shadow-glow">
+            <Sparkles className="size-5" />
+          </span>
         </div>
-        <ul className="flex flex-col gap-2">
-          {items.map((item) => {
-            const status = p.items?.[item.id] ?? item.status;
-            return (
-              <li key={item.id} className="flex items-center justify-between gap-3 text-sm">
-                <ItemLabel item={item} />
-                <StatusBadge status={status} />
-              </li>
-            );
-          })}
-        </ul>
-      </CardContent>
-    </Card>
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <div>
+            <h2 className="font-heading text-xl font-semibold">{t("generating")}</h2>
+            <p className="text-sm text-muted-foreground">{t(`stages.${stage}`)}</p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Progress value={value} className="gap-0" />
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span className="tabular-nums">{value}%</span>
+              <span>{minutesLeft ? tg("eta", { minutes: minutesLeft }) : tg("etaUnknown")}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ul className="relative mt-6 grid gap-2 sm:grid-cols-2">
+        {items.map((item) => {
+          const status = p.items?.[item.id] ?? item.status;
+          const Icon = status === "ready" ? CheckCircle2 : status === "error" ? XCircle : status === "generating" ? Loader2 : Circle;
+          return (
+            <li
+              key={item.id}
+              className={`flex min-w-0 items-center gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors duration-300 ${
+                status === "ready" ? "border-success/30 bg-success/8" : status === "generating" ? "border-primary/40 bg-primary/8" : "bg-card"
+              }`}
+            >
+              <Icon
+                aria-hidden
+                className={`size-4 shrink-0 ${
+                  status === "ready" ? "text-success" : status === "error" ? "text-destructive" : status === "generating" ? "animate-spin text-brand" : "text-muted-foreground"
+                }`}
+              />
+              <ItemLabel item={item} />
+              <span className="sr-only">{status}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="relative mt-5 flex items-center gap-2 rounded-xl bg-muted/60 px-3.5 py-2.5 text-sm text-muted-foreground">
+        <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
+        {tg("leave")}
+      </p>
+    </section>
   );
 }
 
@@ -427,12 +537,7 @@ function ItemLabel({ item }: { item: ItemRow }) {
 
 function StatusBadge({ status }: { status: ItemRow["status"] }) {
   const t = useTranslations("product.itemStatus");
-  const variant = status === "ready" ? "default" : status === "error" ? "destructive" : "secondary";
-  return (
-    <Badge variant={variant} className={status === "generating" ? "animate-pulse" : undefined}>
-      {t(status)}
-    </Badge>
-  );
+  return <StateBadge status={status}>{t(status)}</StateBadge>;
 }
 
 function ItemFiles({
@@ -440,58 +545,211 @@ function ItemFiles({
   files,
   onRegenerate,
   review,
+  featured = false,
 }: {
   item: ItemRow;
   files: FileRow[];
   onRegenerate: () => void;
   review?: PieceReviewRecord;
+  featured?: boolean;
 }) {
   const ta = useTranslations("product.actions");
+  const tf = useTranslations("formats");
+  const Icon = FORMAT_ICONS[item.format];
+  const pdf = files.find((f) => f.file_type === "pdf");
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <ItemLabel item={item} />
-          {item.status === "error" && <StatusBadge status="error" />}
+    <article className={`glass flex min-w-0 flex-col gap-4 rounded-2xl p-4 transition-colors duration-200 hover:border-primary/35 ${featured ? "md:p-5" : ""}`}>
+      <div className="flex min-w-0 items-start gap-3.5">
+        <span
+          className={`grid shrink-0 place-items-center rounded-xl ${featured ? "size-12 bg-gradient-primary text-white shadow-glow" : "size-10 bg-primary/12 text-brand"}`}
+          aria-hidden
+        >
+          <Icon className={featured ? "size-6" : "size-5"} />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h3 className={`font-heading leading-snug font-semibold ${featured ? "text-lg" : "text-[15px]"}`}>{item.title}</h3>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>{tf(`${item.format}.name`)}</span>
+            {item.status !== "ready" && <StatusBadge status={item.status} />}
+            {review && <ScoreChip review={review} />}
+          </div>
         </div>
-        <ConfirmButton
-          label={ta("regenerate")}
-          confirmLabel={ta("regenerateConfirm")}
-          onConfirm={onRegenerate}
-          icon={<RefreshCw aria-hidden />}
-        />
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {pdf && <PreviewButton file={pdf} title={item.title} />}
         {files.map((f) => (
           <DownloadButton key={f.id} file={f} label={fileLabel(f, files)} />
         ))}
+        <span className="ml-auto">
+          <ConfirmButton
+            label={ta("regenerate")}
+            confirmLabel={ta("regenerateConfirm")}
+            onConfirm={onRegenerate}
+            icon={<RefreshCw aria-hidden />}
+          />
+        </span>
       </div>
       {review && <ReviewNote review={review} />}
-    </div>
+    </article>
+  );
+}
+
+function finalReview(review: PieceReviewRecord) {
+  return review.rewritten && review.second ? review.second : review.first;
+}
+
+function ScoreChip({ review }: { review: PieceReviewRecord }) {
+  const t = useTranslations("product.quality");
+  const score = finalReview(review).score;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+        score >= 8 ? "bg-success/12 text-success" : score >= 6 ? "bg-warning/12 text-warning" : "bg-destructive/12 text-destructive"
+      }`}
+    >
+      <ShieldCheck className="size-3" aria-hidden />
+      {t("chip", { score })}
+    </span>
   );
 }
 
 /** Lo que vio el editor jefe en la pieza terminada (y si la reescribió para mejorarla). */
 function ReviewNote({ review }: { review: PieceReviewRecord }) {
   const t = useTranslations("product.review");
-  const final = review.rewritten && review.second ? review.second : review.first;
+  const final = finalReview(review);
   return (
-    <details className="rounded-lg bg-muted/40 p-3 text-sm">
-      <summary className="cursor-pointer font-medium">
-        {review.rewritten
-          ? t("rewritten", { from: review.first.score, to: final.score })
-          : t("score", { score: final.score })}
+    <details className="group rounded-xl border bg-muted/40 px-3.5 py-2.5 text-sm">
+      <summary className="cursor-pointer list-none font-medium marker:hidden">
+        <span className="flex items-center gap-2">
+          <WandSparkles className="size-4 text-brand" aria-hidden />
+          {review.rewritten
+            ? t("rewritten", { from: review.first.score, to: final.score })
+            : t("score", { score: final.score })}
+        </span>
       </summary>
       {final.issues.length > 0 ? (
-        <ul className="mt-2 list-disc pl-5 text-muted-foreground">
+        <ul className="mt-2 list-disc pl-6 text-muted-foreground">
           {final.issues.map((issue) => (
             <li key={issue}>{issue}</li>
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-muted-foreground">{t("noIssues")}</p>
+        <p className="mt-2 pl-6 text-muted-foreground">{t("noIssues")}</p>
       )}
     </details>
+  );
+}
+
+/**
+ * Panel derecho del visor: checklist de calidad (la nota del editor jefe de cada pieza), y atajos
+ * para ajustar el paquete (remodelar) o ver sus versiones.
+ */
+function QualityPanel({
+  items,
+  reviews,
+  onAdjust,
+  onVersions,
+}: {
+  items: ItemRow[];
+  reviews: Record<string, PieceReviewRecord>;
+  onAdjust: () => void;
+  onVersions: () => void;
+}) {
+  const t = useTranslations("product.quality");
+  const reviewed = items.filter((i) => reviews[i.id]);
+  const checks = [
+    { ok: items.every((i) => i.status === "ready"), label: t("allReady", { count: items.filter((i) => i.status === "ready").length, total: items.length }) },
+    ...reviewed.map((i) => {
+      const score = finalReview(reviews[i.id]).score;
+      return { ok: score >= 7, label: t("pieceScore", { title: i.title, score }) };
+    }),
+  ];
+  return (
+    <aside className="flex flex-col gap-4 lg:sticky lg:top-20" aria-label={t("title")}>
+      <div className="glass rounded-2xl p-5">
+        <p className="flex items-center gap-2 font-heading text-sm font-semibold">
+          <ShieldCheck className="size-4 text-brand" aria-hidden />
+          {t("title")}
+        </p>
+        <ul className="mt-4 flex flex-col gap-2.5">
+          {checks.map((c) => (
+            <li key={c.label} className="flex items-start gap-2.5 text-sm">
+              {c.ok ? (
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+              ) : (
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+              )}
+              <span className="min-w-0 leading-snug">{c.label}</span>
+            </li>
+          ))}
+        </ul>
+        {reviewed.length === 0 && <p className="mt-3 text-xs text-muted-foreground">{t("noReviews")}</p>}
+      </div>
+      <div className="glass flex flex-col gap-3 rounded-2xl p-5">
+        <p className="font-heading text-sm font-semibold">{t("adjustTitle")}</p>
+        <p className="text-sm leading-relaxed text-muted-foreground">{t("adjustHint")}</p>
+        <div className="flex flex-col gap-2">
+          <Button variant="outline" onClick={onAdjust} className="justify-start">
+            <Palette aria-hidden />
+            {t("adjust")}
+          </Button>
+          <Button variant="ghost" onClick={onVersions} className="justify-start">
+            <RefreshCw aria-hidden />
+            {t("versions")}
+          </Button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+/** Vista previa del PDF en un modal (URL firmada de Storage), con salida a una pestaña nueva. */
+function PreviewButton({ file, title }: { file: FileRow; title: string }) {
+  const t = useTranslations("product.viewer");
+  const [url, setUrl] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const open = async () => {
+    setPending(true);
+    try {
+      setUrl((await api.downloadUrl(file.id)).url);
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <>
+      <Button size="sm" onClick={() => void open()} loading={pending}>
+        {!pending && <Eye aria-hidden />}
+        {t("preview")}
+      </Button>
+      {url && (
+        <div className="fixed inset-0 z-[80] flex flex-col bg-black/70 p-3 backdrop-blur-sm md:p-8" role="dialog" aria-modal="true" aria-label={title} onKeyDown={(e) => e.key === "Escape" && setUrl(null)}>
+          <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 pb-3 text-white">
+            <p className="truncate font-semibold">{title}</p>
+            <div className="flex shrink-0 gap-2">
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-sm font-semibold hover:bg-white/25"
+              >
+                <ExternalLink className="size-4" aria-hidden />
+                {t("newTab")}
+              </a>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setUrl(null)}
+                className="inline-flex h-9 items-center rounded-lg bg-white/15 px-3 text-sm font-semibold hover:bg-white/25"
+              >
+                {t("close")}
+              </button>
+            </div>
+          </div>
+          <iframe src={url} title={title} className="mx-auto w-full max-w-5xl flex-1 rounded-xl bg-white" />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -514,12 +772,12 @@ export function DownloadButton({ file, label, primary }: { file: FileRow; label:
   return (
     <Button
       variant={primary ? "default" : "outline"}
-      size={primary ? "lg" : "sm"}
+      size={primary ? "default" : "sm"}
       onClick={download}
-      disabled={pending}
+      loading={pending}
       title={file.storage_path.split("/").pop()}
     >
-      <Icon aria-hidden />
+      {!pending && <Icon aria-hidden />}
       {label}
     </Button>
   );

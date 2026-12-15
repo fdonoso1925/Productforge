@@ -33,7 +33,7 @@ export function ActivityIndicator() {
       <div
         role="status"
         aria-live="polite"
-        className="fixed right-4 bottom-[100px] z-[60] flex items-center gap-2 rounded-full border bg-popover/95 px-4 py-2 text-sm font-semibold shadow-xl backdrop-blur md:bottom-5"
+        className="fixed right-4 bottom-5 z-[60] flex items-center gap-2 rounded-full border bg-popover/95 px-4 py-2 text-sm font-semibold shadow-xl backdrop-blur md:bottom-5"
       >
         <span className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />
         {t("processing")}

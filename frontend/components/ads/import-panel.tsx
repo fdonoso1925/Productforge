@@ -59,7 +59,7 @@ export function ImportPanel({ onImported }: { onImported: () => void }) {
       {report && (
         <div className="flex flex-col gap-2 text-sm" aria-live="polite">
           <p className="font-medium">{t("summary", { matched: report.matched, rows: report.rows, imported: report.imported })}</p>
-          {report.invalid > 0 && <p className="text-amber-700 dark:text-amber-300">{t("invalid", { count: report.invalid })}</p>}
+          {report.invalid > 0 && <p className="text-warning">{t("invalid", { count: report.invalid })}</p>}
           {report.ambiguous.length > 0 && (
             <p>
               <strong>{t("ambiguous")}:</strong> {report.ambiguous.join(", ")}

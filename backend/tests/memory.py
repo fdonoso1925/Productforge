@@ -128,10 +128,12 @@ class MemoryJobs:
     rows: dict[str, dict] = field(default_factory=dict)
 
     async def enqueue(
-        self, *, user_id, kind, payload, product_id=None, batch_id=None, page_id=None
-    ) -> dict:
+        self, *, user_id, kind, payload, product_id=None, batch_id=None, page_id=None,
+        social_set_id=None,
+    ) -> dict:  # fmt: skip
         row = {
             "id": str(uuid4()),
+            "social_set_id": str(social_set_id) if social_set_id else None,
             "product_id": str(product_id) if product_id else None,
             "batch_id": str(batch_id) if batch_id else None,
             "page_id": str(page_id) if page_id else None,
@@ -414,3 +416,62 @@ class MemoryAdResults:
 
     async def delete(self, result_id, user_id) -> None:
         self.rows = {k: v for k, v in self.rows.items() if v["id"] != str(result_id)}
+
+
+@dataclass
+class MemorySocialSets:
+    rows: dict[str, dict] = field(default_factory=dict)
+
+    async def create(self, row: dict) -> dict:
+        created = {"id": str(uuid4()), "error": None, **row}
+        self.rows[created["id"]] = created
+        return created
+
+    async def get(self, set_id, user_id=None) -> dict:
+        row = self.rows.get(str(set_id))
+        if row is None or (user_id and row["user_id"] != str(user_id)):
+            raise NotFound(f"conjunto {set_id}")
+        return row
+
+    async def update(self, set_id, **values) -> None:
+        self.rows[str(set_id)].update(values)
+
+
+@dataclass
+class MemorySocialPosts:
+    rows: dict[str, dict] = field(default_factory=dict)
+
+    async def insert_many(self, rows: list[dict]) -> list[dict]:
+        out = []
+        for row in rows:
+            created = {
+                "id": str(uuid4()),
+                "media": {},
+                "targets": {"instagram": True, "facebook": True},
+                "scheduled_at": None,
+                "published": {},
+                "error": None,
+                **row,
+            }
+            self.rows[created["id"]] = created
+            out.append(created)
+        return out
+
+    async def get(self, post_id, user_id=None) -> dict:
+        row = self.rows.get(str(post_id))
+        if row is None or (user_id and row["user_id"] != str(user_id)):
+            raise NotFound(f"publicación {post_id}")
+        return row
+
+    async def list_for_set(self, set_id) -> list[dict]:
+        return [r for r in self.rows.values() if r["set_id"] == str(set_id)]
+
+    async def update(self, post_id, **values) -> None:
+        self.rows[str(post_id)].update(values)
+
+    async def due(self, now_iso: str, limit: int = 50) -> list[dict]:
+        return [
+            r
+            for r in self.rows.values()
+            if r["status"] == "scheduled" and r["scheduled_at"] and r["scheduled_at"] <= now_iso
+        ][:limit]

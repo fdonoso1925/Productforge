@@ -25,7 +25,7 @@ import {
 } from "@/lib/hotmart";
 import { createClient } from "@/lib/supabase/client";
 
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 const PERIODS = ["7", "30", "90", "all", "custom"] as const;
 const STALE_MS = 30 * 60 * 1000; // al abrir, si la última lectura es más vieja, se actualiza sola
 
@@ -197,10 +197,10 @@ export function HotmartDashboard() {
   const money = (v: number | null) => (v === null ? "—" : `${formatMetric(v, "money")} USD`);
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
+    <section className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 md:px-10 md:py-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-bold">{t("title")}</h1>
+          <h2 className="text-xl font-semibold">{t("title")}</h2>
           <p className="text-sm text-muted-foreground">{t("hint")}</p>
         </div>
         {status?.configured && (
@@ -224,7 +224,7 @@ export function HotmartDashboard() {
       {status && !status.configured && (
         <p className="rounded-lg border p-4 text-sm text-muted-foreground">
           {t("notConfigured")}{" "}
-          <Link href="/settings" className="text-primary underline underline-offset-2">
+          <Link href="/settings" className="text-brand underline underline-offset-2">
             {t("connectLink")}
           </Link>
         </p>
@@ -246,7 +246,7 @@ export function HotmartDashboard() {
           </div>
 
           {custom && (
-            <div className="glass flex flex-col gap-3 rounded-[18px] p-4">
+            <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="hm-from">{t("from")}</Label>
@@ -299,7 +299,7 @@ export function HotmartDashboard() {
                 [t("lost"), view.summary.lost.toLocaleString()],
               ] as const
             ).map(([label, value]) => (
-              <div key={label} className="rounded-[18px] bg-card p-4">
+              <div key={label} className="rounded-2xl bg-card p-4">
                 <dt className="text-xs text-muted-foreground">{label}</dt>
                 <dd className="mt-1 text-xl font-bold tabular-nums">{value}</dd>
               </div>
@@ -339,7 +339,7 @@ export function HotmartDashboard() {
                             aria-label={t("linkedTo")}
                             value={linkOf(p.productId)}
                             onChange={(e) => void setLink(p.productId as number, e.target.value)}
-                            className="h-9 w-full min-w-40 rounded-[12px] border border-border bg-card px-2 text-xs font-semibold"
+                            className="h-9 w-full min-w-40 rounded-lg border border-border bg-card px-2 text-xs font-semibold"
                           >
                             <option value="">{t("notLinked")}</option>
                             {data?.products.map((app) => (
@@ -398,7 +398,7 @@ export function HotmartDashboard() {
           </section>
         </>
       )}
-    </main>
+    </section>
   );
 }
 
@@ -425,7 +425,7 @@ function RevenueChart({
   const first = series[0].day;
   const last = series[series.length - 1].day;
   return (
-    <section className="flex flex-col gap-2 rounded-[18px] bg-card p-4" aria-label={label}>
+    <section className="flex flex-col gap-2 rounded-2xl bg-card p-4" aria-label={label}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{label}</h2>
         <p className="flex items-center gap-4 text-xs text-muted-foreground">

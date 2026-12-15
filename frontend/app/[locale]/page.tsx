@@ -1,17 +1,19 @@
 import { canAdvertise, itemProgress, libraryPage, readPages } from "@/lib/library";
-import { ArrowRight, Megaphone, Plus } from "lucide-react";
+import { ArrowRight, DollarSign, FileText, Megaphone, Package, PackagePlus, Plus, ShoppingBag, Sparkles } from "lucide-react";
 import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
 import { CardImagesProvider, ProductCover } from "@/components/library/product-cover";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Progress } from "@/components/ui/progress";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Link } from "@/i18n/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PAID } from "@/lib/hotmart";
 import type { HistoryRow } from "@/lib/types";
 import { BackendStatus } from "./backend-status";
 
-type RecentRow = Pick<HistoryRow, "id" | "title" | "niche" | "market" | "main_format" | "status">;
+type RecentRow = Pick<HistoryRow, "id" | "title" | "niche" | "market" | "main_format" | "status" | "created_at">;
 const STATUSES = ["ready", "outline_ready", "generating", "error", "draft"] as const;
 const MARKETS = ["es-LATAM", "pt-BR"] as const;
 type Chip = { key: string; label: string; n: number; href: string; active: boolean };
@@ -22,6 +24,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   const tw = await getTranslations("workflow");
   const { f, m, page: requested } = await searchParams;
   const t = await getTranslations("home");
+  const ts = await getTranslations("shell");
   const th = await getTranslations("history");
   const tf = await getTranslations("formats");
   const tm = await getTranslations("markets");
@@ -36,7 +39,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   // Lecturas directas con RLS: solo se cuentan y suman cosas del propio usuario.
   const [all, batches, sales] = await Promise.all([
     readPages<RecentRow>((start, end) => supabase.from("products")
-      .select("id, title, niche, market, main_format, status", { count: "exact" })
+      .select("id, title, niche, market, main_format, status, created_at", { count: "exact" })
       .order("created_at", { ascending: false }).order("id").range(start, end)),
     supabase.from("ad_batches").select("id", { count: "exact", head: true }),
     readPages<{ net_usd: number | null }>((start, end) => supabase.from("hotmart_sales")
@@ -93,142 +96,191 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   const metrics = [
     {
       label: t("revenue"),
+      icon: DollarSign,
       value: revenue !== undefined ? format.number(revenue, { style: "currency", currency: "USD" }) : "—",
     },
-    { label: t("products"), value: number(all.length) },
-    { label: t("ads"), value: batches.count === null ? "—" : number(batches.count) },
-    { label: t("purchases"), value: purchases !== undefined ? number(purchases) : "—" },
+    { label: t("products"), icon: Package, value: number(all.length) },
+    { label: t("ads"), icon: Megaphone, value: batches.count === null ? "—" : number(batches.count) },
+    { label: t("purchases"), icon: ShoppingBag, value: purchases !== undefined ? number(purchases) : "—" },
+  ];
+  const create = [
+    { href: "/new", icon: PackagePlus, title: ts("createPackage"), hint: ts("createPackageHint") },
+    { href: "/pages/new", icon: FileText, title: ts("createPage"), hint: ts("createPageHint") },
+    { href: "/ads/new", icon: Megaphone, title: ts("createAds"), hint: ts("createAdsHint") },
   ];
 
   return (
     <CardImagesProvider ids={[...new Set([...(pending ? [pending.id] : []), ...rows.map((r) => r.id)])]}>
-    <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-8 px-5 py-6 md:px-10 md:py-10">
-      <section className="grid items-center gap-8 lg:grid-cols-[1fr_minmax(0,480px)]">
+    <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-10 px-5 py-7 md:px-10 md:py-10">
+      <section className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
-          <p className="truncate text-[13px] font-semibold tracking-[0.14em] text-lavender uppercase">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-brand">
+            <Sparkles className="size-4" aria-hidden />
             {t("library", { count: all.length })}
           </p>
-          <h1 className="mt-3 mb-3 text-[32px] leading-[1.1] font-semibold break-words md:text-[52px]">{name}</h1>
-          <p className="max-w-md text-[15px] leading-relaxed text-muted-foreground md:text-lg">{t("tagline")}</p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="/new" className={buttonVariants({ size: "lg" })}>
-              <Plus aria-hidden />
-              {t("newProduct")}
-            </Link>
-            <Link href="/ads/new" className={buttonVariants({ variant: "outline", size: "lg" })}>
-              <Megaphone aria-hidden />
-              {t("createAds")}
-            </Link>
-          </div>
+          <h1 className="mt-2 text-[28px] leading-tight font-semibold break-words md:text-[32px]">
+            {t("greeting", { name })}
+          </h1>
+          <p className="mt-1.5 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{t("tagline")}</p>
         </div>
-
-        {pending && (
-          <div className="glass flex gap-5 rounded-[20px] p-4 md:p-5">
-            <ProductCover seed={pending.id} title={pending.title ?? pending.niche} size="sm" className="w-24 shrink-0 md:w-28" />
-            <div className="flex min-w-0 flex-1 flex-col justify-center gap-2.5">
-              <p className="text-xs font-semibold tracking-[0.12em] text-lavender uppercase">{th(`status.${pending.status}`)}</p>
-              <p className="line-clamp-2 font-heading text-lg font-semibold md:text-xl">{pending.title ?? pending.niche}</p>
-              <p className="truncate text-sm text-muted-foreground">
-                {tf(`${pending.main_format}.name`)} · {tm(pending.market)}
-              </p>
-              {progress && (
-                <div className="text-xs">
-                  {tw("pieces", { done: progress.done, total: progress.total })}
-                  <Progress value={progress.percent} className="gap-0" />
-                </div>
-              )}
-              <Link href={`/products/${pending.id}`} className={buttonVariants({ size: "sm", className: "self-start" })}>
-                {pending.status === "error" ? tw("review") : pending.status === "generating"
-                  ? tw("track") : pending.status === "ready" ? tw("open") : t("continueCta")}
-                <ArrowRight aria-hidden />
-              </Link>
-            </div>
-          </div>
-        )}
+        <Link href="/new" className={buttonVariants({ size: "lg", className: "shrink-0" })}>
+          <Plus aria-hidden />
+          {ts("newProduct")}
+        </Link>
       </section>
 
       <section aria-label={t("metrics")}>
-        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           {metrics.map((m) => (
-            <div key={m.label} className="glass flex flex-col rounded-[18px] px-5 py-4">
-              <dd className="order-1 font-heading text-2xl font-semibold md:text-[28px]">{m.value}</dd>
-              <dt className="order-2 text-[13px] text-muted-foreground">{m.label}</dt>
+            <div key={m.label} className="glass flex items-start gap-3 rounded-2xl p-4 md:p-5">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-brand" aria-hidden>
+                <m.icon className="size-5" />
+              </span>
+              <div className="flex min-w-0 flex-col">
+                <dd className="order-1 truncate font-heading text-xl font-semibold tabular-nums md:text-2xl">{m.value}</dd>
+                <dt className="order-2 text-[13px] leading-snug text-muted-foreground">{m.label}</dt>
+              </div>
             </div>
           ))}
         </dl>
       </section>
 
-      {(!sales || batches.error) && <p role="alert">{tw("failed")}</p>}
-      <section aria-labelledby="shelf" className="flex flex-col gap-5">
+      <section aria-labelledby="create-new" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
+        <div className="flex flex-col gap-3">
+          <h2 id="create-new" className="text-lg font-semibold">{t("createNew")}</h2>
+          <ul className="grid gap-3 sm:grid-cols-3">
+            {create.map((c) => (
+              <li key={c.href}>
+                <Link
+                  href={c.href}
+                  className="group glass flex h-full flex-col gap-3 rounded-2xl p-4 transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/50"
+                >
+                  <span className="grid size-10 place-items-center rounded-xl bg-gradient-primary text-white shadow-glow" aria-hidden>
+                    <c.icon className="size-5" />
+                  </span>
+                  <span className="flex flex-col gap-1">
+                    <span className="flex items-center gap-1 font-semibold">
+                      {c.title}
+                      <ArrowRight className="size-3.5 -translate-x-1 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100" aria-hidden />
+                    </span>
+                    <span className="text-[13px] leading-snug text-muted-foreground">{c.hint}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {pending && (
+          <div className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold">{t("continueTitle")}</h2>
+            <div className="glass flex flex-1 gap-4 rounded-2xl p-4">
+              <ProductCover seed={pending.id} title={pending.title ?? pending.niche} size="sm" className="w-20 shrink-0 md:w-24" />
+              <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
+                <StatusBadge status={pending.status}>{th(`status.${pending.status}`)}</StatusBadge>
+                <p className="line-clamp-2 font-heading font-semibold">{pending.title ?? pending.niche}</p>
+                <p className="truncate text-[13px] text-muted-foreground">
+                  {tf(`${pending.main_format}.name`)} · {tm(pending.market)}
+                </p>
+                {progress && (
+                  <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+                    {tw("pieces", { done: progress.done, total: progress.total })}
+                    <Progress value={progress.percent} className="gap-0" />
+                  </div>
+                )}
+                <Link href={`/products/${pending.id}`} className={buttonVariants({ variant: "outline", size: "sm", className: "self-start" })}>
+                  {pending.status === "error" ? tw("review") : pending.status === "generating"
+                    ? tw("track") : pending.status === "ready" ? tw("open") : t("continueCta")}
+                  <ArrowRight aria-hidden />
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {(!sales || batches.error) && <p role="alert" className="text-sm text-destructive">{tw("failed")}</p>}
+      <section aria-labelledby="shelf" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="shelf" className="text-lg font-semibold">{t("title")}</h2>
+          <Link href="/history" className="text-sm font-semibold text-brand hover:underline">
+            {t("history")}
+          </Link>
+        </div>
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
         {[
           { label: t("filterLanguage"), list: marketChips },
           { label: t("filters"), list: chips },
         ].map((group) => (
-        <nav key={group.label} aria-label={group.label} className="-mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1 md:mx-0 md:flex-wrap md:px-0">
+        <nav key={group.label} aria-label={group.label} className="-mx-5 flex gap-1.5 overflow-x-auto px-5 pb-1 md:mx-0 md:flex-wrap md:px-0 md:pb-0">
           {group.list.map((c) => (
             <Link
               key={c.key}
               href={c.href}
               aria-current={c.active ? "true" : undefined}
-              className={`flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors ${
+              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors duration-150 ${
                 c.active
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card text-foreground hover:border-primary/70"
+                  ? "border-primary/50 bg-primary/15 text-foreground"
+                  : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
               }`}
             >
               {c.label}
-              <span
-                className={`rounded-[10px] px-[7px] py-0.5 text-xs ${c.active ? "bg-[#0b1026]/15" : "bg-accent text-accent-foreground"}`}
-              >
+              <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${c.active ? "bg-primary/25 text-brand" : "bg-muted"}`}>
                 {c.n}
               </span>
             </Link>
           ))}
         </nav>
         ))}
-
-        <div className="flex items-baseline justify-between">
-          <h2 id="shelf" className="text-[22px] font-semibold md:text-[26px]">
-            {t("title")}
-          </h2>
-          <span className="text-sm text-muted-foreground">{t("shown", { count: filtered.length })}</span>
         </div>
 
         {rows.length === 0 ? (
-          <p className="glass rounded-[20px] border-dashed p-10 text-center text-muted-foreground">
-            {all.length === 0 ? t("empty") : t("noResults")}
-          </p>
+          all.length === 0 ? (
+            <EmptyState
+              icon={PackagePlus}
+              title={t("empty")}
+              description={t("emptyHint")}
+              action={
+                <Link href="/new" className={buttonVariants()}>
+                  <Plus aria-hidden />
+                  {ts("newProduct")}
+                </Link>
+              }
+            />
+          ) : (
+            <EmptyState icon={Package} title={t("noResults")} description={t("noResultsHint")} />
+          )
         ) : (
-          <ul className="grid grid-cols-2 gap-3.5 md:grid-cols-3 md:gap-6 xl:grid-cols-4">
+          <ul className="grid grid-cols-2 gap-3.5 md:grid-cols-3 md:gap-5 xl:grid-cols-4">
             {rows.map((row) => (
               <li
                 key={row.id}
-                className="glass group flex flex-col gap-3.5 rounded-[20px] p-2.5 transition-all duration-200 hover:-translate-y-1 hover:border-primary/45 hover:shadow-[0_18px_44px_rgb(3_5_20/0.5),0_0_32px_rgb(245_199_107/0.16)] md:p-3.5"
+                className="glass group relative flex flex-col gap-3 rounded-2xl p-2.5 transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-pop md:p-3"
               >
-                <Link href={`/products/${row.id}`} aria-label={row.title ?? row.niche} className="block">
-                  <ProductCover seed={row.id} title={row.title ?? row.niche} className="transition-transform duration-500 group-hover:scale-[1.02]" />
+                <Link href={`/products/${row.id}`} aria-label={row.title ?? row.niche} className="block overflow-hidden rounded-xl">
+                  <ProductCover seed={row.id} title={row.title ?? row.niche} className="transition-transform duration-500 group-hover:scale-[1.03]" />
                 </Link>
                 <div className="flex flex-col gap-1.5 px-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary" className="max-w-full truncate">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={row.status}>{th(`status.${row.status}`)}</StatusBadge>
+                    <Badge variant="neutral" className="max-w-full truncate">
                       {tf(`${row.main_format}.name`)}
                     </Badge>
-                    <Badge variant={row.status === "ready" ? "default" : row.status === "error" ? "destructive" : "outline"}>
-                      {th(`status.${row.status}`)}
-                    </Badge>
                   </div>
-                  <p className="line-clamp-2 font-heading text-[15px] font-semibold md:text-base">{row.title ?? row.niche}</p>
-                  <p className="truncate text-xs text-muted-foreground md:text-[13px]">{tm(row.market)}</p>
+                  <p className="line-clamp-2 font-heading text-[15px] leading-snug font-semibold">{row.title ?? row.niche}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {tm(row.market)} · {format.dateTime(new Date(row.created_at), { dateStyle: "medium" })}
+                  </p>
                 </div>
-                <div className="flex gap-2">
-                  <Link href={`/products/${row.id}`} className={buttonVariants({ className: "h-10 flex-1" })}>
+                <div className="mt-auto flex gap-2">
+                  <Link href={`/products/${row.id}`} className={buttonVariants({ variant: "secondary", size: "sm", className: "flex-1" })}>
                     {t("view")}
                   </Link>
                   {canAdvertise(row.status) && <Link
                     href={`/ads/new?product=${row.id}`}
                     aria-label={t("createAds")}
                     title={t("createAds")}
-                    className={buttonVariants({ variant: "outline", size: "icon", className: "size-10 shrink-0" })}
+                    className={buttonVariants({ variant: "outline", size: "icon-sm" })}
                   >
                     <Megaphone aria-hidden />
                   </Link>}
@@ -238,10 +290,10 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
           </ul>
         )}
         {pages > 1 && (
-          <nav className="flex flex-wrap items-center justify-center gap-4">
-            {page > 1 && <Link className={buttonVariants({ variant: "outline" })} href={href(filter, market, page - 1)}>{tw("previous")}</Link>}
-            <span>{tw("page", { page, pages })}</span>
-            {page < pages && <Link className={buttonVariants({ variant: "outline" })} href={href(filter, market, page + 1)}>{tw("following")}</Link>}
+          <nav className="flex flex-wrap items-center justify-center gap-4 text-sm">
+            {page > 1 && <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={href(filter, market, page - 1)}>{tw("previous")}</Link>}
+            <span className="text-muted-foreground">{tw("page", { page, pages })}</span>
+            {page < pages && <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={href(filter, market, page + 1)}>{tw("following")}</Link>}
           </nav>
         )}
       </section>

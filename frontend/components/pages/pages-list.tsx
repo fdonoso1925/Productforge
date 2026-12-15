@@ -4,11 +4,13 @@ import { FileText, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { ErrorBox, Loading } from "@/components/wizard/step-nav";
 import { Link } from "@/i18n/navigation";
 import type { PageRow } from "@/lib/pages";
 import { createClient } from "@/lib/supabase/client";
+import { buttonVariants } from "@/components/ui/button";
 
 type Row = Pick<PageRow, "id" | "title" | "market" | "status" | "similarity" | "reference" | "created_at">;
 
@@ -38,15 +40,15 @@ export function PagesList() {
   }, []);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-7 md:px-10 md:py-10">
       <header className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-bold">{t("list.title")}</h1>
+          <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">{t("list.title")}</h1>
           <p className="text-sm text-muted-foreground">{t("list.hint")}</p>
         </div>
         <Link
           href="/pages/new"
-          className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-primary/85"
+          className={buttonVariants()}
         >
           <Plus className="size-4" aria-hidden />
           {t("list.new")}
@@ -54,15 +56,31 @@ export function PagesList() {
       </header>
       {error && <ErrorBox message={error} />}
       {!rows && !error && <Loading text={tc("loading")} />}
-      {rows && rows.length === 0 && <p className="rounded-lg border p-4 text-sm text-muted-foreground">{t("list.empty")}</p>}
-      <ul className="flex flex-col gap-3">
+      {rows && rows.length === 0 && (
+        <EmptyState
+          icon={FileText}
+          title={t("list.empty")}
+          action={
+            <Link href="/pages/new" className={buttonVariants()}>
+              <Plus aria-hidden />
+              {t("list.new")}
+            </Link>
+          }
+        />
+      )}
+      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {rows?.map((r) => (
           <li key={r.id}>
-            <Link href={`/pages/${r.id}`} className="block">
-              <Card className="transition-colors hover:bg-secondary/40">
-                <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <Link
+              href={`/pages/${r.id}`}
+              className="glass group block h-full rounded-2xl transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/45"
+            >
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <span className="flex min-w-0 items-center gap-3">
-                    <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/12 text-brand" aria-hidden>
+                      <FileText className="size-5" />
+                    </span>
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate font-semibold">{r.title}</span>
                       <span className="text-xs text-muted-foreground">
@@ -73,14 +91,14 @@ export function PagesList() {
                   </span>
                   <span className="flex items-center gap-2">
                     {r.similarity && r.similarity.level !== "ok" && (
-                      <Badge variant="outline" className={r.similarity.level === "block" ? "border-destructive text-destructive" : "border-amber-500 text-amber-600"}>
+                      <Badge variant={r.similarity.level === "block" ? "destructive" : "warning"}>
                         {t(`similarity.${r.similarity.level}`)}
                       </Badge>
                     )}
-                    <Badge variant={r.status === "error" ? "destructive" : "secondary"}>{t(`status.${r.status}`)}</Badge>
+                    <StatusBadge status={r.status}>{t(`status.${r.status}`)}</StatusBadge>
                   </span>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </Link>
           </li>
         ))}

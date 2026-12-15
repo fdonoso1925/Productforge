@@ -3,14 +3,24 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Menú lateral plegado (72 px, solo íconos): lo marca data-sidebar en <html>. */
+@custom-variant collapsed (&:is([data-sidebar="collapsed"] *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sora);
-  --color-lavender: var(--lavender);
+  --font-heading: var(--font-jakarta);
+  /* Texto y detalles en el color de marca (más claro en oscuro, más oscuro en claro: siempre AA). */
+  --color-brand: var(--brand);
+  --color-lavender: var(--brand);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-surface: var(--surface);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -40,152 +50,220 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-4xl: 24px;
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/* Sistema «estudio creativo»: violeta/índigo de marca, menta para éxito, superficies sólidas con
+   borde de 1 px. Oscuro por defecto (clase `dark` en <html>); el claro se elige en el menú lateral
+   y se guarda en localStorage (ver ThemeScript en el layout). Contrastes calculados para AA. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.875rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  color-scheme: light;
+  --background: #f5f6fb;
+  --surface: #eef0f7;
+  --foreground: #0f1424;
+  --card: #ffffff;
+  --card-foreground: #0f1424;
+  --popover: #ffffff;
+  --popover-foreground: #0f1424;
+  --primary: #6d4aff;
+  --primary-foreground: #ffffff;
+  --brand: #5536e0;
+  --secondary: #eceff7;
+  --secondary-foreground: #0f1424;
+  --muted: #eef0f6;
+  --muted-foreground: #56607a;
+  --accent: #efeaff;
+  --accent-foreground: #4a2fd0;
+  --destructive: #d92d4b;
+  --success: #0b8a66;
+  --success-foreground: #ffffff;
+  --warning: #a35f00;
+  --warning-foreground: #ffffff;
+  --info: #0e7fa3;
+  --border: #e2e5ef;
+  --input: #cfd4e3;
+  --ring: #6d4aff;
+  --chart-1: #6d4aff;
+  --chart-2: #0eb48a;
+  --chart-3: #22a6d6;
+  --chart-4: #f0a429;
+  --chart-5: #a3aac2;
+  --radius: 0.75rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0f1424;
+  --sidebar-primary: #6d4aff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #efeaff;
+  --sidebar-accent-foreground: #0f1424;
+  --sidebar-border: #e2e5ef;
+  --sidebar-ring: #6d4aff;
+  --shadow-card: 0 1px 2px rgb(15 20 36 / 0.04), 0 4px 16px rgb(15 20 36 / 0.05);
+  --shadow-pop: 0 12px 40px rgb(15 20 36 / 0.16);
+  --glow: 0 8px 24px rgb(109 74 255 / 0.28);
+  --gradient-primary: linear-gradient(135deg, #7357ff 0%, #5b3fe0 100%);
+  --gradient-accent: linear-gradient(90deg, #7c5cff 0%, #22c9e0 100%);
 }
 
-/* La app siempre usa el tema oscuro (clase `dark` en <html>). Tokens del diseño «Biblioteca nocturna»:
-   cielo azul noche (#0b1026 → #141842 → #1a1f4b), superficies de vidrio translúcidas, acento dorado
-   #f5c76b (la luna) y lavanda #a7a3ff. Títulos en Sora, texto en Inter. */
 .dark {
-  color-scheme: dark; /* controles nativos, barras de scroll y autocompletado en oscuro */
-  --background: #0b1026;
-  --foreground: #f2f4ff;
-  --card: rgb(255 255 255 / 0.06);
-  --card-foreground: #f2f4ff;
-  --popover: #141842;
-  --popover-foreground: #f2f4ff;
-  --primary: #f5c76b;
-  --primary-foreground: #0b1026;
-  --secondary: rgb(255 255 255 / 0.08);
-  --secondary-foreground: #f2f4ff;
-  --muted: rgb(255 255 255 / 0.05);
-  --muted-foreground: #9aa3c7;
-  --accent: rgb(167 163 255 / 0.16);
-  --accent-foreground: #c9c6ff;
-  --lavender: #a7a3ff;
-  --destructive: #ff8a7a;
-  --border: rgb(255 255 255 / 0.1);
-  --input: rgb(255 255 255 / 0.2);
-  --ring: #f5c76b;
-  --chart-1: #f5c76b;
-  --chart-2: #a7a3ff;
-  --chart-3: #9aa3c7;
-  --chart-4: #5b55c9;
-  --chart-5: #2b2f7a;
-  --sidebar: rgb(11 16 38 / 0.72);
-  --sidebar-foreground: #f2f4ff;
-  --sidebar-primary: #f5c76b;
-  --sidebar-primary-foreground: #0b1026;
-  --sidebar-accent: rgb(167 163 255 / 0.16);
-  --sidebar-accent-foreground: #f2f4ff;
-  --sidebar-border: rgb(255 255 255 / 0.1);
-  --sidebar-ring: #f5c76b;
+  color-scheme: dark;
+  --background: #0b1020;
+  --surface: #0e1428;
+  --foreground: #eef1fa;
+  --card: #121933;
+  --card-foreground: #eef1fa;
+  --popover: #161e3b;
+  --popover-foreground: #eef1fa;
+  --primary: #6d4aff;
+  --primary-foreground: #ffffff;
+  --brand: #a894ff;
+  --secondary: #1a2240;
+  --secondary-foreground: #eef1fa;
+  --muted: #161d38;
+  --muted-foreground: #9aa4c2;
+  --accent: rgb(124 92 255 / 0.16);
+  --accent-foreground: #c8bcff;
+  --destructive: #ff6b81;
+  --success: #34d6a8;
+  --success-foreground: #04261c;
+  --warning: #fbbf4d;
+  --warning-foreground: #2a1a00;
+  --info: #4fd1e8;
+  --border: #232c4d;
+  --input: #2d3760;
+  --ring: #8f78ff;
+  --chart-1: #8f78ff;
+  --chart-2: #34d6a8;
+  --chart-3: #4fd1e8;
+  --chart-4: #fbbf4d;
+  --chart-5: #5c6688;
+  --sidebar: #0d1326;
+  --sidebar-foreground: #eef1fa;
+  --sidebar-primary: #6d4aff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgb(124 92 255 / 0.14);
+  --sidebar-accent-foreground: #eef1fa;
+  --sidebar-border: #1c2443;
+  --sidebar-ring: #8f78ff;
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px rgb(0 0 0 / 0.22);
+  --shadow-pop: 0 18px 50px rgb(0 0 0 / 0.5);
+  --glow: 0 8px 28px rgb(124 92 255 / 0.35);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    @apply font-sans;
+    background: var(--background);
+  }
   body {
-    @apply text-foreground;
-    /* Cielo nocturno fijo: no se mueve al hacer scroll. */
-    background: linear-gradient(180deg, #0b1026 0%, #141842 60%, #1a1f4b 100%) fixed;
+    @apply bg-background text-foreground;
+    font-size: 15px;
   }
-  /* Estrellas y resplandor de luna detrás de todo el contenido. */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background-image:
-      radial-gradient(1px 1px at 20px 30px, rgb(255 255 255 / 0.85), transparent),
-      radial-gradient(1px 1px at 120px 90px, rgb(255 255 255 / 0.5), transparent),
-      radial-gradient(1.5px 1.5px at 200px 150px, rgb(255 255 255 / 0.7), transparent),
-      radial-gradient(1px 1px at 80px 60px, rgb(255 255 255 / 0.4), transparent),
-      radial-gradient(1px 1px at 160px 200px, rgb(255 255 255 / 0.6), transparent),
-      radial-gradient(circle at 100% 0%, rgb(167 163 255 / 0.3) 0%, rgb(245 199 107 / 0.09) 22%, transparent 40%);
-    background-size: 240px 220px, 310px 270px, 370px 330px, 190px 250px, 420px 380px, 100% 100%;
+  /* Resplandor violeta muy tenue arriba (solo en oscuro): da profundidad sin competir con el contenido. */
+  .dark body {
+    background-image: radial-gradient(900px 420px at 85% -10%, rgb(124 92 255 / 0.12), transparent 70%),
+      radial-gradient(700px 360px at -10% 110%, rgb(34 201 224 / 0.06), transparent 70%);
+    background-attachment: fixed;
   }
-  body > * {
-    position: relative;
-    z-index: 1;
-  }
-  /* La lista desplegable de un <select> nativo no hereda el fondo transparente del control: sin
-     esto sale blanca con texto claro y no se lee. */
   select option,
   select optgroup {
     background-color: var(--popover);
     color: var(--popover-foreground);
   }
-  html {
-    @apply font-sans;
-  }
   h1,
   h2,
   h3 {
     font-family: var(--font-heading), var(--font-sans), sans-serif;
-  }
-  h1 {
-    letter-spacing: -0.02em;
+    letter-spacing: -0.015em;
   }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  ::selection {
+    background: rgb(124 92 255 / 0.35);
+  }
 }
 
-/* Superficie de vidrio del diseño: tarjetas, paneles y menús sobre el cielo nocturno. */
+/* Superficie de tarjeta (nombre heredado: ya no es vidrio, es una superficie sólida con borde). */
 @utility glass {
   background: var(--card);
   border: 1px solid var(--border);
-  backdrop-filter: blur(18px);
-  box-shadow: 0 10px 30px rgb(3 5 20 / 0.35);
+  box-shadow: var(--shadow-card);
+}
+
+/* Acentos con degradado: botón principal, barras de progreso e íconos destacados. */
+@utility bg-gradient-primary {
+  background-image: var(--gradient-primary);
+}
+@utility bg-gradient-accent {
+  background-image: var(--gradient-accent);
+}
+@utility shadow-glow {
+  box-shadow: var(--glow);
+}
+@utility shadow-pop {
+  box-shadow: var(--shadow-pop);
+}
+
+/* Esqueleto de carga con brillo que recorre. */
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--muted);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--foreground) 7%, transparent), transparent);
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+}
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Panel del login: degradado que se desplaza muy despacio. */
+.aurora-panel {
+  background: radial-gradient(60% 60% at 20% 20%, rgb(124 92 255 / 0.55), transparent 60%),
+    radial-gradient(50% 50% at 80% 30%, rgb(34 201 224 / 0.35), transparent 60%),
+    radial-gradient(60% 60% at 50% 90%, rgb(91 63 224 / 0.55), transparent 60%), #0d1230;
+  background-size: 160% 160%;
+  animation: aurora-drift 18s ease-in-out infinite alternate;
+}
+@keyframes aurora-drift {
+  0% {
+    background-position: 0% 0%;
+  }
+  100% {
+    background-position: 100% 100%;
+  }
 }
 
 /* Indicador de actividad (components/shell/activity-indicator.tsx): una franja que recorre la parte de arriba. */
 .activity-bar { background: color-mix(in oklab, var(--primary) 18%, transparent); }
-.activity-bar > span { position: absolute; inset: 0 auto 0 0; width: 40%; background: var(--primary); animation: activity-slide 1.1s ease-in-out infinite; }
+.activity-bar > span { position: absolute; inset: 0 auto 0 0; width: 40%; background-image: var(--gradient-accent); animation: activity-slide 1.1s ease-in-out infinite; }
 @keyframes activity-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
-@media (prefers-reduced-motion: reduce) { .activity-bar > span { animation: none; width: 100%; opacity: 0.6; } }
+
+/* Pantalla de generación: anillo que gira y puntos que laten. */
+@keyframes orbit { to { transform: rotate(360deg); } }
+.animate-orbit { animation: orbit 2.4s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-bar > span { animation: none; width: 100%; opacity: 0.6; }
+  .aurora-panel, .animate-orbit { animation: none; }
+  .skeleton::after { animation: none; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
+}

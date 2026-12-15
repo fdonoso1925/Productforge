@@ -159,7 +159,7 @@ export function StepOutline({ state, update, nav }: StepProps) {
           {draft.bonuses.map((item, index) => (
             <ItemCard key={`n${index}`} item={item} onChange={(p) => edit({ group: "bonuses", index }, p)} />
           ))}
-          <div className="rounded-xl border p-4">
+          <div className="rounded-2xl border bg-card p-4">
             <CoverPicker templateId={state.templateId} value={state.cover} onChange={changeCover} disabled={submitting} />
             {coverError && (
               <p role="alert" className="mt-2 text-sm text-destructive">
@@ -167,10 +167,10 @@ export function StepOutline({ state, update, nav }: StepProps) {
               </p>
             )}
           </div>
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm">
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border bg-card p-4 text-sm transition-colors hover:border-primary/40 has-checked:border-primary has-checked:bg-primary/8">
             <input
               type="checkbox"
-              className="mt-0.5"
+              className="mt-0.5 size-4 accent-[var(--primary)]"
               checked={offerAds}
               onChange={(e) => update({ offerAds: e.target.checked })}
               disabled={submitting}
@@ -180,10 +180,10 @@ export function StepOutline({ state, update, nav }: StepProps) {
               <span className="text-muted-foreground">{t("adsAfterHint")}</span>
             </span>
           </label>
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm">
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border bg-card p-4 text-sm transition-colors hover:border-primary/40 has-checked:border-primary has-checked:bg-primary/8">
             <input
               type="checkbox"
-              className="mt-0.5"
+              className="mt-0.5 size-4 accent-[var(--primary)]"
               checked={offerPage}
               onChange={(e) => update({ offerPage: e.target.checked })}
               disabled={submitting}
@@ -232,7 +232,7 @@ function ItemCard({
   const Icon = FORMAT_ICONS[item.format];
 
   return (
-    <article className="grid gap-3 rounded-xl border p-4 md:grid-cols-[1fr_12rem]">
+    <article className="grid gap-3 rounded-2xl border bg-card p-4 md:grid-cols-[1fr_12rem]">
       <div className="flex flex-wrap items-center gap-2 md:col-span-2">
         <Badge variant={item.role === "main" ? "default" : "secondary"}>{tr(item.role)}</Badge>
         <Icon className="size-4 text-muted-foreground" aria-hidden />

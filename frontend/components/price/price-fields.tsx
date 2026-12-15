@@ -14,7 +14,7 @@ import {
 } from "@/lib/price";
 
 const SELECT =
-  "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+  "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 /**
  * Precio de venta y precio normal opcional, con su moneda (reales o dólares). Muestra cómo se

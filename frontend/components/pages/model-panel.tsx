@@ -134,7 +134,7 @@ export function ModelPanel({
               {t("remove")}
             </Button>
           </div>
-          {!value.looks_like_sales_page && <p className="text-amber-700 dark:text-amber-400">{t("notSales")}</p>}
+          {!value.looks_like_sales_page && <p className="text-warning">{t("notSales")}</p>}
           {ref.structure.length > 0 && (
             <p>
               <strong>{t("structure")}:</strong> {ref.structure.map((s) => s.kind).join(" → ")}
