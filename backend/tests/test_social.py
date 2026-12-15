@@ -229,12 +229,24 @@ class FakePublisher:
     def __init__(self, fail: str | None = None) -> None:
         self.fail = fail
         self.calls: list[tuple[str, Media]] = []
+        self.progress_seen: list[tuple[str, str]] = []
 
     async def instagram(self, media: Media) -> Published:
+        await self._progress("instagram")
         return self._go("instagram", media)
 
     async def facebook(self, media: Media) -> Published:
+        await self._progress("facebook")
         return self._go("facebook", media)
+
+    async def _progress(self, network: str) -> None:
+        # Como el publicador real: avisa cada etapa a quien publica.
+        report = getattr(self, "on_progress", None)
+        for step, fraction in (("upload", 0.3), ("processing", 0.6), ("publish", 0.9)):
+            self.step = step
+            if report:
+                await report(step, fraction, {"done": 1, "total": 1})
+            self.progress_seen.append((network, step))
 
     def _go(self, network: str, media: Media) -> Published:
         self.calls.append((network, media))
@@ -648,3 +660,68 @@ def test_the_scheduler_waits_quietly_until_the_migration_exists(caplog) -> None:
     now = datetime.now(UTC).isoformat()
     assert asyncio.run(enqueue_due_social(services, now)) == 0
     assert asyncio.run(enqueue_due_social(services, now)) == 0
+
+
+def test_publishing_saves_its_percentage_and_a_detail_per_network(monkeypatch) -> None:
+    monkeypatch.setattr(compose, "render_video", fake_video)
+    world = SocialWorld([ImagePosts(posts=[image_post()])], FakePublisher(fail="facebook"))
+    world.create(image=1)
+    post = next(iter(world.posts.rows.values()))
+    seen: list[dict] = []
+    update = world.jobs.update
+
+    async def spy(job_id, **values):
+        if "progress" in values:
+            seen.append(dict(values["progress"]))
+        await update(job_id, **values)
+
+    world.jobs.update = spy
+    world.client.post(f"/social/posts/{post['id']}/approve", json={})
+    world.run_worker()
+    steps = [p for p in seen if p.get("step")]
+    assert steps and all(p["post_id"] == post["id"] for p in steps)
+    percents = [p["percent"] for p in steps]
+    assert percents == sorted(percents)  # nunca retrocede
+    assert {p["network"] for p in steps} == {"instagram", "facebook"}
+    assert max(p["percent"] for p in steps if p["network"] == "instagram") <= 50  # 1 de 2 redes
+    assert seen[-1]["percent"] == 100
+    ok, failed = post["published"]["instagram"], post["published"]["facebook"]
+    assert ok["items"] == 1 and ok["kind"] == "image" and ok["permalink"]
+    assert failed["step"] == "publish" and "caído" in failed["error"]  # dónde y por qué
+
+
+def test_the_publisher_reports_each_step_and_where_it_failed() -> None:
+    graph = Graph(statuses=("IN_PROGRESS", "FINISHED"))
+    pub = publisher(graph)
+    steps: list[tuple[str, float, dict]] = []
+
+    async def collect(step, fraction, detail):
+        steps.append((step, fraction, detail))
+
+    pub.on_progress = collect
+    done = asyncio.run(pub.instagram(media("carousel")))
+    assert done.items == 2
+    names = [s for s, _, _ in steps]
+    assert names[0] == "connect" and names[-1] == "link"
+    assert {"upload", "processing", "publish"} <= set(names)
+    uploads = [d for s, _, d in steps if s == "upload"]
+    assert uploads[-1] == {"done": 2, "total": 2}
+    fractions = [f for _, f, _ in steps]
+    assert fractions == sorted(fractions) and all(0 <= f <= 1 for f in fractions)
+
+    failing = publisher(Graph(statuses=("ERROR",)))
+    from app.social.publish import PublishError
+
+    with pytest.raises(PublishError):
+        asyncio.run(failing.instagram(media("reel")))
+    assert failing.step == "processing"
+
+
+def test_a_broken_progress_callback_never_stops_publishing() -> None:
+    pub = publisher(Graph())
+
+    async def broken(*_):
+        raise RuntimeError("sin base")
+
+    pub.on_progress = broken
+    assert asyncio.run(pub.facebook(media("image"))).id == "PAGE_POST"

@@ -5,12 +5,14 @@ import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ErrorBox, Loading } from "@/components/wizard/step-nav";
 import { Link } from "@/i18n/navigation";
-import { isWorking, KINDS, type SocialPostRow, type SocialSetRow } from "@/lib/social";
+import { isWorking, KINDS, type PublishProgress, type SocialPostRow, type SocialSetRow } from "@/lib/social";
 import { createClient } from "@/lib/supabase/client";
 import { PostCard } from "./post-card";
 import { SocialStatusCard } from "./social-status";
 
-const POLL_MS = 3000;
+const POLL_MS = 2000;
+
+type PublishJob = { status: string; progress: PublishProgress | null; payload: { post_id?: string } | null };
 
 /** Un conjunto: progreso mientras la IA escribe y compone, y cada publicación para revisar y aprobar. */
 export function SetView({ setId }: { setId: string }) {
@@ -19,6 +21,8 @@ export function SetView({ setId }: { setId: string }) {
   const tm = useTranslations("markets");
   const [set, setSet] = useState<SocialSetRow | null>(null);
   const [posts, setPosts] = useState<SocialPostRow[]>([]);
+  // Avance de cada publicación en curso (job `social_publish`), por id de publicación.
+  const [progress, setProgress] = useState<Record<string, PublishProgress>>({});
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
@@ -29,13 +33,25 @@ export function SetView({ setId }: { setId: string }) {
     void Promise.all([
       db.from("social_sets").select("*").eq("id", setId).maybeSingle(),
       db.from("social_posts").select("*").eq("set_id", setId).order("created_at", { ascending: true }),
-    ]).then(([s, p]) => {
+      db
+        .from("jobs")
+        .select("status, progress, payload")
+        .eq("social_set_id", setId)
+        .eq("kind", "social_publish")
+        .in("status", ["queued", "running"]),
+    ]).then(([s, p, j]) => {
       if (!alive) return;
       if (s.error || p.error) setError((s.error ?? p.error)?.message ?? null);
       else if (!s.data) setError(t("notFound"));
       else {
         setSet(s.data as SocialSetRow);
         setPosts((p.data ?? []) as SocialPostRow[]);
+        const running: Record<string, PublishProgress> = {};
+        for (const job of (j.data ?? []) as PublishJob[]) {
+          const id = job.progress?.post_id ?? job.payload?.post_id;
+          if (id) running[id] = job.progress ?? {};
+        }
+        setProgress(running);
       }
     });
     return () => {
@@ -98,7 +114,7 @@ export function SetView({ setId }: { setId: string }) {
       <ul className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {visible.map((post) => (
           <li key={post.id}>
-            <PostCard post={post} linkUrl={set.link_url} onChange={refresh} />
+            <PostCard post={post} linkUrl={set.link_url} progress={progress[post.id] ?? null} onChange={refresh} />
           </li>
         ))}
       </ul>

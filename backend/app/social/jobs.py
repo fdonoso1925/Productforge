@@ -179,18 +179,54 @@ async def run_social_publish(job: dict, deps: SocialDeps) -> None:
             post["id"], status="error", error="Meta no está configurado en Ajustes."
         )
         return
-    media = await media_for(deps, post, social_set.get("link_url"))
     for network in pending:
-        # Renueva el candado del job: un reel puede tardar minutos en procesarse.
-        await deps.jobs.update(job["id"], progress={"stage": "publish", "network": network})
+        # Lo que se ve mientras tanto: la red con su porcentaje (los reintentos parten de 0).
+        published[network] = {"state": "waiting"}
+    await deps.posts.update(post["id"], published=published)
+    media = await media_for(deps, post, social_set.get("link_url"))
+    total = len(pending)
+    for index, network in enumerate(pending):
+        # Cada etapa se guarda en `jobs.progress` (y renueva el candado del job: un reel puede
+        # tardar minutos en procesarse). `percent` es del total; `network_percent`, de esta red.
+        async def report(step: str, fraction: float, detail: dict, *, _i=index, _n=network):
+            await deps.jobs.update(
+                job["id"],
+                progress={
+                    "stage": "publish",
+                    "post_id": post["id"],
+                    "network": _n,
+                    "networks": pending,
+                    "step": step,
+                    "network_percent": round(fraction * 100),
+                    "percent": round((_i + fraction) / total * 100),
+                    **detail,
+                },
+            )
+
+        publisher.on_progress = report
+        publisher.step = ""
+        await report("connect", 0.0, {})
         try:
             done = await getattr(publisher, network)(media)
         except (MetaError, PublishError, KeyError, ValueError, httpx.HTTPError) as exc:
             logger.warning("publicación %s: %s falló: %s", post["id"], network, exc)
-            published[network] = {"error": str(exc)[:300], "at": now_iso()}
+            published[network] = {
+                "error": str(exc)[:300],
+                "step": publisher.step or "connect",
+                "at": now_iso(),
+            }
         else:
-            published[network] = {"id": done.id, "permalink": done.permalink, "at": now_iso()}
+            published[network] = {
+                "id": done.id,
+                "permalink": done.permalink,
+                "items": done.items,
+                "kind": post["kind"],
+                "at": now_iso(),
+            }
         await deps.posts.update(post["id"], published=published)
+    await deps.jobs.update(
+        job["id"], progress={"stage": "publish", "post_id": post["id"], "percent": 100}
+    )
     ok = [n for n in wanted if (published.get(n) or {}).get("id")]
     if len(ok) == len(wanted):
         status, error = "published", None

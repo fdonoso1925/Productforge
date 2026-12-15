@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countsError, hashtagsText, isHttpsUrl, isWorking, parseHashtags, scheduleError, type SocialPostRow, type SocialSetRow } from "./social";
+import { captionsFor, countsError, hashtagsText, isHttpsUrl, isWorking, networkStates, overallPercent, parseHashtags, scheduleError, type SocialPostRow, type SocialSetRow } from "./social";
 
 describe("redes sociales", () => {
   it("lee hashtags con o sin #, comas o espacios, sin repetir", () => {
@@ -35,5 +35,44 @@ describe("redes sociales", () => {
     expect(isWorking({ status: "planning" } as SocialSetRow, [])).toBe(true);
     expect(isWorking(set, [post("review"), post("publishing")])).toBe(true);
     expect(isWorking(set, [post("review"), post("published"), post("scheduled")])).toBe(false);
+  });
+});
+
+describe("avance al publicar", () => {
+  const base = {
+    id: "p1",
+    kind: "carousel",
+    status: "publishing",
+    targets: { instagram: true, facebook: true },
+    published: {},
+    caption: "Texto",
+    hashtags: ["a", "b"],
+    purpose: "sale",
+  } as unknown as SocialPostRow;
+
+  it("cada red: lista, en curso con su porcentaje, en espera o fallida", () => {
+    const post = { ...base, published: { instagram: { id: "1" }, facebook: { state: "waiting" } } } as SocialPostRow;
+    const progress = { post_id: "p1", network: "facebook", network_percent: 40, percent: 70 } as const;
+    expect(networkStates(post, progress)).toEqual([
+      { network: "instagram", state: "done", percent: 100 },
+      { network: "facebook", state: "running", percent: 40 },
+    ]);
+    expect(overallPercent(post, progress)).toBe(70);
+    const failed = { ...post, status: "partial", published: { instagram: { id: "1" }, facebook: { error: "x", step: "upload" } } } as SocialPostRow;
+    expect(networkStates(failed, null).map((r) => r.state)).toEqual(["done", "failed"]);
+  });
+
+  it("no muestra 100 % hasta que termina, ni el avance de otra publicación", () => {
+    expect(overallPercent(base, { post_id: "p1", percent: 100 })).toBe(99);
+    expect(overallPercent(base, { post_id: "otra", percent: 60 })).toBe(0);
+    expect(overallPercent({ ...base, status: "published" }, null)).toBe(100);
+  });
+
+  it("el texto final de cada red es el mismo que publica el backend", () => {
+    expect(captionsFor(base, "https://pay.test/x")).toEqual({
+      instagram: "Texto\n\n#a #b",
+      facebook: "Texto\n\nhttps://pay.test/x\n\n#a #b",
+    });
+    expect(captionsFor({ ...base, purpose: "value" }, "https://pay.test/x").facebook).toBe("Texto\n\n#a #b");
   });
 });

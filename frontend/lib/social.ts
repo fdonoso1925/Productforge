@@ -41,7 +41,66 @@ export type SocialSetRow = {
   created_at: string;
 };
 
-export type PublishedNetwork = { id?: string; permalink?: string | null; error?: string; at?: string };
+/** Lo que quedó de cada red: publicada (`id`, enlace, cuántos archivos), fallida (`error` y en qué
+ *  etapa) o `state: "waiting"` mientras espera su turno en la publicación en curso. */
+export type PublishedNetwork = {
+  id?: string;
+  permalink?: string | null;
+  error?: string;
+  step?: PublishStep;
+  items?: number;
+  kind?: PostKind;
+  state?: "waiting";
+  at?: string;
+};
+
+/** Etapas que informa el backend al publicar (`jobs.progress.step`). */
+export const PUBLISH_STEPS = ["connect", "upload", "processing", "publish", "link"] as const;
+export type PublishStep = (typeof PUBLISH_STEPS)[number];
+
+/** Avance del job `social_publish` (`jobs.progress`): `percent` es del total (todas las redes). */
+export type PublishProgress = {
+  post_id?: string;
+  network?: Network;
+  networks?: Network[];
+  step?: PublishStep;
+  percent?: number;
+  network_percent?: number;
+  done?: number;
+  total?: number;
+};
+
+export type NetworkState = "waiting" | "running" | "done" | "failed";
+
+/** En qué está cada red elegida: lista, falló, publicándose ahora o esperando su turno. */
+export function networkStates(post: SocialPostRow, progress: PublishProgress | null): { network: Network; state: NetworkState; percent: number }[] {
+  return NETWORKS.filter((n) => post.targets?.[n]).map((network) => {
+    const entry = post.published?.[network];
+    if (entry?.id) return { network, state: "done", percent: 100 };
+    const running = progress?.network === network && (post.status === "publishing" || post.status === "approved");
+    if (running) return { network, state: "running", percent: Math.max(0, Math.min(99, progress?.network_percent ?? 0)) };
+    if (entry?.error && post.status !== "publishing" && post.status !== "approved") return { network, state: "failed", percent: 0 };
+    return { network, state: "waiting", percent: 0 };
+  });
+}
+
+/** Porcentaje total que se muestra: el del backend, sin pasar de 99 hasta que termine. */
+export function overallPercent(post: SocialPostRow, progress: PublishProgress | null): number {
+  if (post.status === "published") return 100;
+  const value = progress?.post_id === post.id || !progress?.post_id ? (progress?.percent ?? 0) : 0;
+  return Math.max(0, Math.min(99, Math.round(value)));
+}
+
+/** El texto final de cada red, igual que `captions()` del backend: en Instagram los hashtags al
+ *  final; en Facebook, en las de venta, además el enlace de compra (allí sí es clicable). */
+export function captionsFor(post: Pick<SocialPostRow, "caption" | "hashtags" | "purpose">, linkUrl: string | null): Record<Network, string> {
+  const text = (post.caption ?? "").trim();
+  const tags = (post.hashtags ?? []).filter(Boolean).map((t) => `#${t}`).join(" ");
+  const instagram = `${text}\n\n${tags}`.trim();
+  let facebook = text;
+  if (linkUrl && post.purpose === "sale") facebook = `${facebook}\n\n${linkUrl}`;
+  return { instagram, facebook: `${facebook}\n\n${tags}`.trim() };
+}
 
 export type SocialPostRow = {
   id: string;
