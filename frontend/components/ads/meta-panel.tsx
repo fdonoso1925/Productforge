@@ -3,13 +3,24 @@
 import { Pause, RefreshCw, Rocket, ShieldAlert } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmButton } from "@/components/product/confirm-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorBox } from "@/components/wizard/step-nav";
-import { BUDGET_MODES, type BudgetMode, type MetaBatch, type MetaStatus } from "@/lib/ads";
+import {
+  BUDGET_MODES,
+  CAMPAIGN_CTAS,
+  fitBudgets,
+  fromLocalInput,
+  toLocalInput,
+  type BudgetMode,
+  type CampaignCta,
+  type MetaBatch,
+  type MetaPlan,
+  type MetaStatus,
+} from "@/lib/ads";
 import { ApiError, api } from "@/lib/api";
 import { MetaUploadPlan } from "./meta-plan";
 
@@ -48,13 +59,33 @@ export function MetaPanel({
   // La campaña del lote sigue en Meta con otros ajustes: qué cambió (para ofrecer una nueva).
   const [conflict, setConflict] = useState<string[] | null>(null);
   const [newBudget, setNewBudget] = useState("");
+  const [newBudgets, setNewBudgets] = useState<string[]>([]);
+  const [newStart, setNewStart] = useState("");
+  // La hora actual para validar el inicio (se refresca: no se lee el reloj al dibujar).
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = setInterval(tick, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  // Cuántas campañas tendrá la estructura 3-1-5 (del plan): un presupuesto por cada una.
+  const [planCampaigns, setPlanCampaigns] = useState(0);
+  const [planSplit, setPlanSplit] = useState(true);
+  const onPlan = useCallback((plan: MetaPlan | null) => {
+    setPlanCampaigns(plan?.structure === "split" ? plan.campaigns : 0);
+    setPlanSplit(plan?.structure !== "angles");
+  }, []);
   const [form, setForm] = useState<{
     link: string;
     objective: string;
     budget: string;
+    budgets: string[];
+    start: string;
+    cta: CampaignCta;
     countries: string;
     mode: BudgetMode;
-  }>({ link: "", objective: "traffic", budget: "5", countries: "", mode: "cbo" });
+  }>({ link: "", objective: "traffic", budget: "5", budgets: [], start: "", cta: "auto", countries: "", mode: "cbo" });
 
   useEffect(() => {
     let alive = true;
@@ -87,6 +118,9 @@ export function MetaPanel({
             link: next.link_url ?? f.link,
             objective: next.objective ?? f.objective,
             budget: next.daily_budget != null ? String(next.daily_budget) : f.budget,
+            budgets: next.campaign_budgets?.length ? next.campaign_budgets.map(String) : f.budgets,
+            start: toLocalInput(next.start_time) || f.start,
+            cta: next.cta ?? f.cta,
             countries: next.countries.length ? next.countries.join(", ") : f.countries,
             mode: next.budget_mode ?? f.mode,
           }));
@@ -116,6 +150,10 @@ export function MetaPanel({
     );
   }
 
+  // CBO 3-1-5: un presupuesto por campaña (las que arma el plan). ABO: un solo total.
+  const perCampaign = form.mode === "cbo" && planSplit && planCampaigns > 0;
+  const campaignBudgets = fitBudgets(form.budgets, planCampaigns, form.budget);
+
   const publish = async (newCampaign: boolean) => {
     setConflict(null);
     setError(null);
@@ -123,7 +161,11 @@ export function MetaPanel({
       await api.adsMetaPublish(batchId, {
         link_url: form.link.trim(),
         objective: form.objective as "traffic" | "sales",
-        daily_budget: Number(form.budget),
+        ...(perCampaign
+          ? { campaign_budgets: campaignBudgets.map(Number) }
+          : { daily_budget: Number(form.budget) }),
+        start_time: fromLocalInput(form.start),
+        cta: form.cta,
         budget_mode: form.mode,
         countries: form.countries
           .split(/[,\s]+/)
@@ -155,8 +197,16 @@ export function MetaPanel({
     .filter(Boolean);
   const budget = Number(form.budget);
   const linkOk = /^https:\/\/[^\s/]+\.[^\s/]+/.test(form.link.trim());
-  const valid = linkOk && budget > 0 && countries.length > 0;
-  const missing = [!linkOk && t("link"), !(budget > 0) && t("budget", { currency: "" }).trim(), !countries.length && t("countries")].filter(
+  const startIso = fromLocalInput(form.start);
+  const startOk = !form.start || (startIso !== null && new Date(startIso).getTime() > now);
+  const budgetOk = perCampaign ? campaignBudgets.every((b) => Number(b) > 0) : budget > 0;
+  const valid = linkOk && budgetOk && countries.length > 0 && startOk;
+  const missing = [
+    !linkOk && t("link"),
+    !budgetOk && t("budget", { currency: "" }).trim(),
+    !countries.length && t("countries"),
+    !startOk && t("start.label"),
+  ].filter(
     (m): m is string => Boolean(m),
   );
   const publishing = state?.status === "publishing";
@@ -166,7 +216,13 @@ export function MetaPanel({
 
   return (
     <>
-    <MetaUploadPlan batchId={batchId} urls={urls} refreshKey={`${refreshKey}|${state?.status ?? ""}|${nonce}`} mode={planMode} />
+    <MetaUploadPlan
+      batchId={batchId}
+      urls={urls}
+      refreshKey={`${refreshKey}|${state?.status ?? ""}|${nonce}`}
+      mode={planMode}
+      onPlan={onPlan}
+    />
     <section className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-4" aria-label={t("title")}>
       <div>
         <h3 className="flex items-center gap-2 font-semibold">
@@ -231,6 +287,56 @@ export function MetaPanel({
           )}
           {state.campaign_id && (state.status === "done" || state.status === "partial") && (
             <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3">
+              {state.start_time && (
+                <p className="w-full text-xs">
+                  {t("start.current", { date: new Date(state.start_time).toLocaleString() })}
+                </p>
+              )}
+              {state.structure === "3x1x5" && state.campaigns > 0 ? (
+                <>
+                  {fitBudgets(newBudgets, state.campaigns, "").map((value, i) => (
+                    <div key={i} className="flex flex-col gap-1">
+                      <Label htmlFor={`meta-edit-budget-${i}`} className="text-xs">
+                        {t("perCampaign.campaign", { n: i + 1 })}
+                      </Label>
+                      <Input
+                        id={`meta-edit-budget-${i}`}
+                        type="number"
+                        min={1}
+                        max={1000}
+                        step="0.01"
+                        className="w-28"
+                        placeholder={state.campaign_budgets?.[i] != null ? String(state.campaign_budgets[i]) : ""}
+                        value={value}
+                        onChange={(e) => {
+                          const next = fitBudgets(newBudgets, state.campaigns, "");
+                          next[i] = e.target.value;
+                          setNewBudgets(next);
+                        }}
+                      />
+                    </div>
+                  ))}
+                  <ConfirmButton
+                    size="sm"
+                    label={t("applyBudget")}
+                    confirmLabel={t("applyBudgetConfirm")}
+                    disabled={!newBudgets.some((b) => Number(b) > 0)}
+                    onConfirm={() =>
+                      void run(async () => {
+                        // Lo que no se tocó conserva su presupuesto actual.
+                        const current = state.campaign_budgets ?? [];
+                        const amounts = fitBudgets(newBudgets, state.campaigns, "").map((b, i) =>
+                          Number(b) > 0 ? Number(b) : (current[i] ?? 0),
+                        );
+                        if (amounts.some((a) => !(a > 0))) throw new Error(t("perCampaign.missing"));
+                        await api.adsMetaEdit(batchId, { campaign_budgets: amounts });
+                        setNewBudgets([]);
+                      })
+                    }
+                  />
+                </>
+              ) : (
+              <>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="meta-new-budget">{t("editBudget", { currency: account.currency ?? "" })}</Label>
                 <Input
@@ -255,6 +361,31 @@ export function MetaPanel({
                   setNewBudget("");
                 })}
               />
+              </>
+              )}
+              <div className="flex w-full flex-wrap items-end gap-3">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="meta-new-start">{t("start.edit")}</Label>
+                  <Input
+                    id="meta-new-start"
+                    type="datetime-local"
+                    value={newStart}
+                    onChange={(e) => setNewStart(e.target.value)}
+                  />
+                </div>
+                <ConfirmButton
+                  size="sm"
+                  label={t("start.apply")}
+                  confirmLabel={t("start.applyConfirm")}
+                  disabled={!fromLocalInput(newStart) || new Date(fromLocalInput(newStart)!).getTime() <= now}
+                  onConfirm={() =>
+                    void run(async () => {
+                      await api.adsMetaEdit(batchId, { start_time: fromLocalInput(newStart)! });
+                      setNewStart("");
+                    })
+                  }
+                />
+              </div>
               <ConfirmButton
                 size="sm"
                 icon={<Pause aria-hidden />}
@@ -321,17 +452,79 @@ export function MetaPanel({
                 {account.sales_available && <option value="sales">{t("sales")}</option>}
               </select>
             </div>
+            {perCampaign ? (
+              <fieldset className="flex flex-col gap-2 sm:col-span-2">
+                <legend className="text-sm font-medium">{t("perCampaign.label", { currency: account.currency ?? "" })}</legend>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {campaignBudgets.map((value, i) => (
+                    <div key={i} className="flex flex-col gap-1">
+                      <Label htmlFor={`meta-budget-${i}`} className="text-xs text-muted-foreground">
+                        {t("perCampaign.campaign", { n: i + 1 })}
+                      </Label>
+                      <Input
+                        id={`meta-budget-${i}`}
+                        type="number"
+                        min={1}
+                        max={1000}
+                        step="0.5"
+                        value={value}
+                        onChange={(e) => {
+                          const next = [...campaignBudgets];
+                          next[i] = e.target.value;
+                          setForm({ ...form, budgets: next });
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t("perCampaign.total", {
+                    total: campaignBudgets.reduce((sum, b) => sum + (Number(b) || 0), 0),
+                    currency: account.currency ?? "",
+                  })}
+                </p>
+              </fieldset>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="meta-budget">{t("budget", { currency: account.currency ?? "" })}</Label>
+                <Input
+                  id="meta-budget"
+                  type="number"
+                  min={1}
+                  step="0.5"
+                  value={form.budget}
+                  onChange={(e) => setForm({ ...form, budget: e.target.value })}
+                />
+                <p className="text-xs text-muted-foreground">{t(`budgetHint.${form.mode}`)}</p>
+              </div>
+            )}
             <div className="flex flex-col gap-1">
-              <Label htmlFor="meta-budget">{t("budget", { currency: account.currency ?? "" })}</Label>
+              <Label htmlFor="meta-start">{t("start.label")}</Label>
               <Input
-                id="meta-budget"
-                type="number"
-                min={1}
-                step="0.5"
-                value={form.budget}
-                onChange={(e) => setForm({ ...form, budget: e.target.value })}
+                id="meta-start"
+                type="datetime-local"
+                value={form.start}
+                onChange={(e) => setForm({ ...form, start: e.target.value })}
               />
-              <p className="text-xs text-muted-foreground">{t(`budgetHint.${form.mode}`)}</p>
+              <p className={`text-xs ${startOk ? "text-muted-foreground" : "text-destructive"}`}>
+                {startOk ? t("start.hint") : t("start.past")}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="meta-cta">{t("cta.label")}</Label>
+              <select
+                id="meta-cta"
+                value={form.cta}
+                onChange={(e) => setForm({ ...form, cta: e.target.value as CampaignCta })}
+                className={SELECT_CLASS}
+              >
+                {CAMPAIGN_CTAS.map((c) => (
+                  <option key={c} value={c}>
+                    {t(`cta.${c}`)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">{t("cta.hint")}</p>
             </div>
             <div className="flex flex-col gap-2 sm:col-span-2">
               <span className="text-sm font-medium">{t("budgetMode.label")}</span>

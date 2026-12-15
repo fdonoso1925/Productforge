@@ -963,8 +963,37 @@
       "applyBudgetConfirm": "Haz clic otra vez para cambiarlo en Meta",
       "pauseAll": "Pausar todo",
       "pauseAllConfirm": "Haz clic otra vez para pausar las campañas",
-      "editHint": "El presupuesto se reparte igual que al crearlas. Activar se hace en Ads Manager.",
-      "pausedAt": "Pausadas desde la app el {date}."
+      "editHint": "Los cambios se aplican en Meta al instante. Activar se hace en Ads Manager.",
+      "pausedAt": "Pausadas desde la app el {date}.",
+      "perCampaign": {
+        "label": "Presupuesto diario de cada campaña ({currency})",
+        "campaign": "Campaña {n}",
+        "total": "Total al día: {total} {currency}",
+        "missing": "Indica el presupuesto de cada campaña"
+      },
+      "start": {
+        "label": "Inicio (día y hora)",
+        "hint": "Opcional. En la hora de este computador. Todo se crea en pausa: cuando lo actives en Ads Manager, Meta empieza a entregar desde esta hora.",
+        "past": "Esa hora ya pasó: elige una en el futuro.",
+        "current": "Inicio programado: {date} (empieza a entregar cuando lo actives).",
+        "edit": "Nueva hora de inicio",
+        "apply": "Cambiar hora",
+        "applyConfirm": "Haz clic otra vez para cambiarla en Meta"
+      },
+      "cta": {
+        "label": "Botón del anuncio",
+        "hint": "El mismo botón en todos los anuncios de la campaña, o el que eligió la IA en cada uno.",
+        "auto": "Elegido por la IA en cada anuncio",
+        "SHOP_NOW": "Comprar",
+        "BUY_NOW": "Comprar ahora",
+        "ORDER_NOW": "Pedir ahora",
+        "LEARN_MORE": "Más información",
+        "GET_OFFER": "Obtener oferta",
+        "SIGN_UP": "Registrarte",
+        "DOWNLOAD": "Descargar",
+        "SUBSCRIBE": "Suscribirte",
+        "CONTACT_US": "Contactarnos"
+      }
     },
     "angleNames": {
       "dolor": "Dolor",

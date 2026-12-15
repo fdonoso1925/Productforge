@@ -330,6 +330,9 @@ class FakeMeta:
     async def pause(self, object_id) -> None:
         self._id("pause", object_id=object_id)
 
+    async def set_start_time(self, adset_id, start_time) -> None:
+        self._id("start", object_id=adset_id, start_time=start_time)
+
     def kinds(self, kind: str) -> list[dict]:
         return [info for k, info in self.created if k == kind]
 
@@ -1070,3 +1073,89 @@ def test_editing_needs_a_published_batch_and_a_real_change() -> None:
     assert w.client.put(url, json={}).status_code == 422
     assert w.client.put(url, json={"daily_budget": 0}).status_code == 422
     assert w.client.put(url, json={"daily_budget": 5000}).status_code == 422
+
+
+# ───────────────────── hora de inicio, presupuesto por campaña y botón ─────────────────────
+
+
+def later(days: int = 2) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) + timedelta(days=days)).replace(microsecond=0).isoformat()
+
+
+def test_each_3_1_5_campaign_gets_its_own_budget_and_every_adset_the_start_time() -> None:
+    w, batch_id, meta = split_world(images=12, videos=0)
+    start = later()
+    response = publish(
+        w, batch_id, budget_mode="cbo", daily_budget=None, campaign_budgets=[10, 15, 20],
+        start_time=start,
+    )  # fmt: skip
+    assert response.status_code == 202, response.text
+    w.run_worker()
+    assert [c["daily_budget"] for c in meta.kinds("campaign")] == [10, 15, 20]
+    adsets = meta.kinds("adset")
+    assert len(adsets) == 3 and {a["start_time"] for a in adsets} == {start}
+    state = w.client.get(f"/ads/batches/{batch_id}/meta").json()
+    assert state["campaign_budgets"] == [10, 15, 20] and state["daily_budget"] == 45
+    assert state["start_time"] == start
+    # Todo sigue en pausa: la hora solo dice desde cuándo entrega una vez activado.
+    assert state["active_ads"] == 0
+    # Repetir con los mismos ajustes no es un conflicto.
+    again = publish(
+        w, batch_id, budget_mode="cbo", daily_budget=None, campaign_budgets=[10, 15, 20],
+        start_time=start,
+    )  # fmt: skip
+    assert again.status_code == 202, again.text
+
+
+def test_per_campaign_budgets_must_match_the_campaigns_and_the_start_must_be_ahead() -> None:
+    w, batch_id, _ = split_world(images=12, videos=0)
+    wrong = publish(w, batch_id, budget_mode="cbo", campaign_budgets=[10, 15])
+    assert wrong.status_code == 422 and "3 campañas" in wrong.text
+    abo = publish(w, batch_id, budget_mode="abo", campaign_budgets=[10, 15, 20])
+    assert abo.status_code == 422
+    assert publish(w, batch_id, start_time=later(-1)).status_code == 422  # ya pasó
+    assert publish(w, batch_id, start_time=later(400)).status_code == 422  # más de un año
+    naive = later().replace("+00:00", "")
+    assert publish(w, batch_id, start_time=naive).status_code == 422  # sin zona horaria
+    assert publish(w, batch_id, budget_mode="cbo", daily_budget=None).status_code == 422
+
+
+def test_the_button_can_be_fixed_for_the_whole_campaign_or_left_to_each_ad() -> None:
+    w, batch_id, meta = meta_world()
+    assert publish(w, batch_id, budget_mode="abo", cta="SHOP_NOW").status_code == 202
+    w.run_worker()
+    assert {c["cta"] for c in meta.kinds("creative")} == {"SHOP_NOW"}
+    assert w.client.get(f"/ads/batches/{batch_id}/meta").json()["cta"] == "SHOP_NOW"
+    # Cambiarlo después es un ajuste distinto: se ofrece una campaña nueva.
+    changed = publish(w, batch_id, budget_mode="abo", cta="LEARN_MORE")
+    assert changed.status_code == 409 and "botón del anuncio" in changed.text
+    assert publish(w, batch_id, cta="PAY_ME").status_code == 422
+
+    w2, batch2, meta2 = meta_world()
+    publish(w2, batch2, budget_mode="abo")
+    w2.run_worker()
+    ai = {(c["copy"]["ad"]["cta"]) for c in w2.creatives.rows.values()}
+    assert {c["cta"] for c in meta2.kinds("creative")} == ai  # «auto»: el de la IA
+
+
+def test_budgets_per_campaign_and_the_start_time_can_be_edited_later() -> None:
+    w, batch_id, meta = split_world(images=12, videos=0)
+    publish(w, batch_id, budget_mode="cbo", daily_budget=None, campaign_budgets=[10, 10, 10])
+    w.run_worker()
+    url = f"/ads/batches/{batch_id}/meta/campaign"
+    plan = w.batches.rows[batch_id]["meta"]["campaigns"]
+    response = w.client.put(url, json={"campaign_budgets": [5, 20, 25]})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["campaign_budgets"] == [5, 20, 25] and body["daily_budget"] == 50
+    changes = [(b["object_id"], b["amount"]) for b in meta.kinds("budget")]
+    assert changes == [(c["campaign_id"], a) for c, a in zip(plan, [5, 20, 25], strict=True)]
+    assert w.client.put(url, json={"campaign_budgets": [5, 20]}).status_code == 422
+    start = later(3)
+    moved = w.client.put(url, json={"start_time": start})
+    assert moved.status_code == 200 and moved.json()["start_time"] == start
+    starts = meta.kinds("start")
+    assert {s["object_id"] for s in starts} == {c["adset_id"] for c in plan}
+    assert w.client.put(url, json={"start_time": later(-1)}).status_code == 422

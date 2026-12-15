@@ -225,7 +225,10 @@ class MetaClient:
         countries: list[str],
         age_min: int = 18,
         age_max: int = 65,
+        start_time: str | None = None,
     ) -> str:
+        """Conjunto en PAUSA. `start_time` (ISO 8601) programa desde cuándo entrega: sigue en
+        pausa hasta que el usuario lo active en Ads Manager, y entonces empieza a esa hora."""
         params: dict[str, Any] = {
             "name": name,
             "campaign_id": campaign_id,
@@ -238,6 +241,8 @@ class MetaClient:
                 "targeting_automation": {"advantage_audience": 0},
             },
         }
+        if start_time:
+            params["start_time"] = start_time
         if daily_budget is not None:  # ABO; en CBO el presupuesto y la puja van en la campaña
             currency = await self.currency()
             params["daily_budget"] = str(minor_units(daily_budget, currency))
@@ -446,6 +451,10 @@ class MetaClient:
         await self._request(
             "POST", object_id, params={"daily_budget": str(minor_units(amount, currency))}
         )
+
+    async def set_start_time(self, adset_id: str, start_time: str) -> None:
+        """Nueva hora de inicio de un conjunto (no lo activa: solo cambia desde cuándo entrega)."""
+        await self._request("POST", adset_id, params={"start_time": start_time})
 
     async def pause(self, object_id: str) -> None:
         """Pone en pausa una campaña. No hay contraparte para activar: eso se hace en Ads

@@ -337,3 +337,27 @@ describe("ctrOf", () => {
     expect(ctrOf({ impressions: 0, clicks: 0, spend: 0, purchases: 0, revenue: 0 })).toBe("");
   });
 });
+
+describe("inicio programado y presupuesto por campaña", () => {
+  it("convierte la hora local del formulario a ISO y de vuelta", async () => {
+    const { fromLocalInput, toLocalInput } = await import("./ads");
+    const iso = fromLocalInput("2027-03-05T09:30");
+    expect(iso).not.toBeNull();
+    expect(toLocalInput(iso)).toBe("2027-03-05T09:30");
+    expect(fromLocalInput("")).toBeNull();
+    expect(toLocalInput(null)).toBe("");
+  });
+
+  it("deja un presupuesto por campaña conservando lo escrito", async () => {
+    const { fitBudgets } = await import("./ads");
+    expect(fitBudgets(["10"], 3, "5")).toEqual(["10", "5", "5"]);
+    expect(fitBudgets(["10", "20", "30", "40"], 2, "5")).toEqual(["10", "20"]);
+  });
+
+  it("los botones coinciden con los del backend", async () => {
+    const { CAMPAIGN_CTAS } = await import("./ads");
+    const api = readFileSync(new URL("../../backend/app/api/ads_meta.py", import.meta.url), "utf8");
+    const block = api.slice(api.indexOf("CampaignCta = Literal["), api.indexOf("]", api.indexOf("CampaignCta = Literal[")));
+    expect([...block.matchAll(/"([A-Za-z_]+)"/g)].map((m) => m[1])).toEqual([...CAMPAIGN_CTAS]);
+  });
+});
