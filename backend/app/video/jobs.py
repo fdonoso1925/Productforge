@@ -161,6 +161,7 @@ async def run_ad_video(job: dict, deps: AdDeps) -> None:
                     seed=str(video["id"]),
                     spine=cover.spine,
                     pages=cover.pages,
+                    sheets=cover.sheets,
                     photo=await video_photo(deps, video, creatives),
                 )
         path = video_path(batch["user_id"], batch["id"], video["filename"])

@@ -215,6 +215,7 @@ class BatchCover:
     spine: Spine | None = None  # lomo del libro (tapa «Libro editorial»)
     pages: Any = None  # PIL RGBA: páginas reales del producto principal en abanico (o None)
     extras: Any = None  # PIL RGBA: portadas reales de los bonus y order bumps en abanico (o None)
+    sheets: Any = None  # list[PIL RGBA]: esas mismas páginas sueltas, para el video (o None)
 
 
 # Las páginas de un PDF no cambian mientras no se regenere la pieza: se dibujan una vez por
@@ -225,13 +226,20 @@ _PAGES_CACHE: dict[tuple[str, int], Any] = {}
 async def product_pages(deps: AdDeps, product: dict) -> Any:
     """El abanico con las 3 páginas más vistosas del PDF del producto principal. None si el
     producto no tiene PDF (EPUB, planilla…) o si algo falla: el anuncio sale con la portada."""
+    fan, _ = await product_page_images(deps, product)
+    return fan
+
+
+async def product_page_images(deps: AdDeps, product: dict) -> tuple[Any, Any]:
+    """(abanico, hojas sueltas) de las páginas más vistosas del principal; (None, None) si no
+    hay PDF o algo falla."""
     if getattr(deps, "items", None) is None or getattr(deps, "files", None) is None:
-        return None
+        return None, None
     try:
         items = await deps.items.list_for_product(UUID(str(product["id"])))
         main = next((i for i in items if i.get("role") == "main"), None)
         if not main:
-            return None
+            return None, None
         files = await deps.files.list_for_product(UUID(str(product["id"])))
         pdf = next(
             (
@@ -242,19 +250,24 @@ async def product_pages(deps: AdDeps, product: dict) -> Any:
             None,
         )
         if not pdf:
-            return None
+            return None, None
         key = (pdf["storage_path"], int(pdf.get("size") or 0))
         if key not in _PAGES_CACHE:
             data = await deps.storage.download(pdf["storage_path"])
             pages = await asyncio.to_thread(bump_preview.pdf_pages, data, main.get("format") or "")
             _PAGES_CACHE.clear()  # uno a la vez: es grande y cada lote usa uno solo
             _PAGES_CACHE[key] = (
-                await asyncio.to_thread(bump_preview.page_fan, pages) if pages else None
+                (
+                    await asyncio.to_thread(bump_preview.page_fan, pages),
+                    await asyncio.to_thread(bump_preview.page_sheets, pages),
+                )
+                if pages
+                else (None, None)
             )
         return _PAGES_CACHE[key]
     except Exception:
         logger.warning("no se pudieron leer las páginas del producto; se usa la portada")
-        return None
+        return None, None
 
 
 _EXTRAS_CACHE: dict[tuple, Any] = {}
@@ -323,9 +336,9 @@ async def batch_cover(deps: AdDeps, batch: dict, template: Template) -> BatchCov
                     images=deps.images,
                 )
                 spine = await asyncio.to_thread(book_spine, deps.templates_dir, product)
-                pages = await product_pages(deps, product)
+                pages, sheets = await product_page_images(deps, product)
                 extras = await product_extras(deps, product)
-                return BatchCover(png=png, spine=spine, pages=pages, extras=extras)
+                return BatchCover(png=png, spine=spine, pages=pages, extras=extras, sheets=sheets)
         except Exception:
             logger.warning("no se pudo armar la portada del producto; se usa la simple")
     png = await asyncio.to_thread(make_mockup, template, batch, batch_brief(batch))
