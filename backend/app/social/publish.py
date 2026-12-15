@@ -9,10 +9,15 @@
 Meta descarga los archivos desde URLs públicas: se le pasan URLs firmadas de Storage (1 hora). Todo
 va con el token de la PÁGINA (se obtiene del token guardado en Ajustes). A diferencia de los
 anuncios, esto SÍ publica: solo lo llama el job `social_publish`, que nace de una aprobación del
-usuario."""
+usuario.
+
+Avance: quien publica puede pasar `on_progress(step, fraction, detail)` y recibe cada etapa
+(`connect`, `upload` con `done/total`, `processing`, `publish`, `link`) con la fracción de 0 a 1 de
+ESA red; `step` queda guardado para decir dónde falló."""
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
@@ -25,6 +30,12 @@ POLL_SECONDS = 5.0
 IMAGE_WAIT = 120.0  # una imagen suele estar lista en segundos
 VIDEO_WAIT = 600.0  # un reel puede tardar varios minutos en procesarse
 RUPLOAD = "https://rupload.facebook.com/video-upload"
+# Media vida del avance mientras Meta procesa: el porcentaje sube rápido al principio y se acerca
+# al tope sin llegar (Meta no dice cuánto falta).
+HALF_IMAGE = 8.0
+HALF_VIDEO = 40.0
+
+Progress = Callable[[str, float, dict], Awaitable[None]]
 
 
 class PublishError(RuntimeError):
@@ -35,6 +46,7 @@ class PublishError(RuntimeError):
 class Published:
     id: str
     permalink: str | None = None
+    items: int = 1  # imágenes o videos subidos
 
 
 @dataclass
@@ -56,6 +68,17 @@ class SocialPublisher:
         self.poll_seconds = POLL_SECONDS
         self._page: MetaClient | None = None
         self._page_token = ""
+        self.on_progress: Progress | None = None
+        self.step = ""  # última etapa iniciada: si algo falla, falló aquí
+
+    async def _report(self, step: str, fraction: float, **detail) -> None:
+        self.step = step
+        if self.on_progress is None:
+            return
+        try:
+            await self.on_progress(step, max(0.0, min(1.0, fraction)), detail)
+        except Exception:  # noqa: BLE001 — el avance es accesorio: nunca frena la publicación
+            logger.warning("no se pudo guardar el avance de la publicación", exc_info=True)
 
     # ───────────────────────── token de la página ─────────────────────────
 
@@ -110,9 +133,18 @@ class SocialPublisher:
             raise PublishError("Falta el ID de la cuenta de Instagram en Ajustes → Meta.")
         return self.meta.instagram_user_id
 
-    async def _wait(self, page: MetaClient, container: str, limit: float) -> None:
+    async def _wait(
+        self,
+        page: MetaClient,
+        container: str,
+        limit: float,
+        span: tuple[float, float] = (0.0, 0.0),
+        half: float = HALF_IMAGE,
+    ) -> None:
         waited = 0.0
+        lo, hi = span
         while True:
+            await self._report("processing", lo + (hi - lo) * (1 - 0.5 ** (waited / half)))
             info = await page._request("GET", container, params={"fields": "status_code,status"})
             code = info.get("status_code")
             if code in ("FINISHED", "PUBLISHED"):
@@ -125,22 +157,31 @@ class SocialPublisher:
             waited += self.poll_seconds
 
     async def instagram(self, media: Media) -> Published:
+        await self._report("connect", 0.0)
         page, ig = await self.page(), self._ig()
         caption = media.caption_instagram
+        items = 1
         if media.kind == "image":
+            await self._report("upload", 0.05, done=0, total=1)
             made = await page._request(
                 "POST", f"{ig}/media", params={"image_url": media.images[0], "caption": caption}
             )
-            container, wait = made["id"], IMAGE_WAIT
+            await self._report("upload", 0.3, done=1, total=1)
+            container, wait, span, half = made["id"], IMAGE_WAIT, (0.3, 0.8), HALF_IMAGE
         elif media.kind == "carousel":
             children = []
-            for url in media.images[:20]:
+            urls = media.images[:20]
+            items = len(urls)
+            for i, url in enumerate(urls):
+                await self._report("upload", 0.05 + 0.45 * i / items, done=i, total=items)
                 child = await page._request(
                     "POST", f"{ig}/media", params={"image_url": url, "is_carousel_item": "true"}
                 )
                 children.append(child["id"])
-            for child in children:
-                await self._wait(page, child, IMAGE_WAIT)
+            await self._report("upload", 0.5, done=items, total=items)
+            for i, child in enumerate(children):
+                step = 0.15 / len(children)
+                await self._wait(page, child, IMAGE_WAIT, (0.5 + i * step, 0.5 + (i + 1) * step))
             made = await page._request(
                 "POST",
                 f"{ig}/media",
@@ -150,8 +191,9 @@ class SocialPublisher:
                     "caption": caption,
                 },
             )
-            container, wait = made["id"], IMAGE_WAIT
+            container, wait, span, half = made["id"], IMAGE_WAIT, (0.65, 0.8), HALF_IMAGE
         else:
+            await self._report("upload", 0.05, done=0, total=1)
             params = {
                 "media_type": "REELS",
                 "video_url": media.video,
@@ -161,42 +203,55 @@ class SocialPublisher:
             if media.cover:
                 params["cover_url"] = media.cover
             made = await page._request("POST", f"{ig}/media", params=params)
-            container, wait = made["id"], VIDEO_WAIT
-        await self._wait(page, container, wait)
+            await self._report("upload", 0.15, done=1, total=1)
+            container, wait, span, half = made["id"], VIDEO_WAIT, (0.15, 0.85), HALF_VIDEO
+        await self._wait(page, container, wait, span, half)
+        await self._report("publish", 0.88)
         result = await page._request(
             "POST", f"{ig}/media_publish", params={"creation_id": container}
         )
         media_id = str(result["id"])
-        return Published(id=media_id, permalink=await self._link(page, media_id, "permalink"))
+        await self._report("link", 0.95)
+        link = await self._link(page, media_id, "permalink")
+        return Published(id=media_id, permalink=link, items=items)
 
     # ───────────────────────── Facebook ─────────────────────────
 
     async def facebook(self, media: Media) -> Published:
+        await self._report("connect", 0.0)
         page = await self.page()
         page_id = self.meta.page_id
         caption = media.caption_facebook
+        items = 1
         if media.kind == "image":
+            await self._report("upload", 0.1, done=0, total=1)
             made = await page._request(
                 "POST", f"{page_id}/photos", params={"url": media.images[0], "message": caption}
             )
             post_id = str(made.get("post_id") or made["id"])
         elif media.kind == "carousel":
             photos = []
-            for url in media.images:
+            items = len(media.images)
+            for i, url in enumerate(media.images):
+                await self._report("upload", 0.05 + 0.75 * i / items, done=i, total=items)
                 photo = await page._request(
                     "POST", f"{page_id}/photos", params={"url": url, "published": "false"}
                 )
                 photos.append({"media_fbid": photo["id"]})
+            await self._report("publish", 0.82)
             made = await page._request(
                 "POST", f"{page_id}/feed", params={"message": caption, "attached_media": photos}
             )
             post_id = str(made["id"])
         else:
             return await self._facebook_reel(page, media)
-        return Published(id=post_id, permalink=await self._link(page, post_id, "permalink_url"))
+        await self._report("link", 0.92)
+        link = await self._link(page, post_id, "permalink_url")
+        return Published(id=post_id, permalink=link, items=items)
 
     async def _facebook_reel(self, page: MetaClient, media: Media) -> Published:
         page_id = self.meta.page_id
+        await self._report("upload", 0.05, done=0, total=1)
         start = await page._request(
             "POST", f"{page_id}/video_reels", params={"upload_phase": "start"}
         )
@@ -205,6 +260,7 @@ class SocialPublisher:
         shared = self._http or self.meta._http
         owns = shared is None
         client = shared or httpx.AsyncClient(timeout=120, trust_env=False)
+        await self._report("upload", 0.15, done=0, total=1)
         try:
             response = await client.post(
                 url,
@@ -218,6 +274,7 @@ class SocialPublisher:
                 await client.aclose()
         if response.status_code >= 400 or not (response.json() or {}).get("success", True):
             raise PublishError(f"Facebook no aceptó el video (HTTP {response.status_code}).")
+        await self._report("publish", 0.7, done=1, total=1)
         await page._request(
             "POST",
             f"{page_id}/video_reels",
@@ -228,6 +285,7 @@ class SocialPublisher:
                 "description": media.caption_facebook,
             },
         )
+        await self._report("link", 0.92)
         link = await self._link(page, video_id, "permalink_url")
         if link and link.startswith("/"):
             link = f"https://www.facebook.com{link}"

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, Eye, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { PolicyBadge } from "@/components/ads/policy-badge";
@@ -23,9 +23,12 @@ import {
   NETWORKS,
   type Network,
   parseHashtags,
+  type PublishProgress,
   scheduleError,
   type SocialPostRow,
 } from "@/lib/social";
+import { PostPreview } from "./post-preview";
+import { PublishProgressPanel, PublishSummary } from "./publish-progress";
 
 function message(e: unknown): string {
   if (e instanceof ApiError) return e.errors.length ? e.errors.join(" · ") : e.message;
@@ -113,7 +116,17 @@ function Preview({ post }: { post: SocialPostRow }) {
 }
 
 /** Una publicación: vista previa, texto editable, semáforo y el OK para publicar (ahora o programada). */
-export function PostCard({ post, linkUrl, onChange }: { post: SocialPostRow; linkUrl: string | null; onChange: () => void }) {
+export function PostCard({
+  post,
+  linkUrl,
+  progress,
+  onChange,
+}: {
+  post: SocialPostRow;
+  linkUrl: string | null;
+  progress: PublishProgress | null;
+  onChange: () => void;
+}) {
   const t = useTranslations("social");
   const tc = useTranslations("social.card");
   const [caption, setCaption] = useState(post.caption);
@@ -126,6 +139,7 @@ export function PostCard({ post, linkUrl, onChange }: { post: SocialPostRow; lin
   const [when, setWhen] = useState(toLocalInput(post.scheduled_at));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   // Si el servidor cambia el texto (otra pestaña, recomposición), se toma el nuevo.
   const [seen, setSeen] = useState({ caption: post.caption, tags: post.hashtags.join(" ") });
@@ -169,8 +183,7 @@ export function PostCard({ post, linkUrl, onChange }: { post: SocialPostRow; lin
     void run(() => api.socialApprove(post.id, { ...targets, scheduled_at: scheduled }));
   };
 
-  const published = NETWORKS.filter((n) => post.published?.[n]?.id);
-  const failed = NETWORKS.filter((n) => post.published?.[n]?.error && !post.published?.[n]?.id);
+  const publishing = post.status === "approved" || post.status === "publishing";
 
   return (
     <article className="flex h-full flex-col gap-4 rounded-2xl border bg-card p-4">
@@ -185,6 +198,13 @@ export function PostCard({ post, linkUrl, onChange }: { post: SocialPostRow; lin
       <p className="text-sm font-medium">{post.topic}</p>
 
       <Preview post={post} />
+      {hasMedia && (
+        <Button size="sm" variant="outline" className="self-center" onClick={() => setPreviewOpen(true)}>
+          <Eye aria-hidden />
+          {post.status === "published" || post.status === "partial" ? tc("previewPublished") : tc("previewWillLook")}
+        </Button>
+      )}
+      <PostPreview post={post} linkUrl={linkUrl} open={previewOpen} onOpenChange={setPreviewOpen} />
 
       {post.status === "scheduled" && post.scheduled_at && (
         <p className="flex items-center gap-2 text-sm">
@@ -192,28 +212,11 @@ export function PostCard({ post, linkUrl, onChange }: { post: SocialPostRow; lin
           {tc("scheduledFor", { when: new Date(post.scheduled_at).toLocaleString() })}
         </p>
       )}
-      {published.length > 0 && (
-        <ul className="flex flex-wrap gap-3 text-sm">
-          {published.map((n) => (
-            <li key={n}>
-              {post.published[n]?.permalink ? (
-                <a href={post.published[n]?.permalink ?? "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline">
-                  {tc("seeOn", { network: t(`networks.${n}`) })}
-                  <ExternalLink className="size-3.5" aria-hidden />
-                </a>
-              ) : (
-                <span>{tc("publishedOn", { network: t(`networks.${n}`) })}</span>
-              )}
-            </li>
-          ))}
-        </ul>
+      {publishing && <PublishProgressPanel post={post} progress={progress} />}
+      {!publishing && <PublishSummary post={post} />}
+      {post.error && !publishing && !["published", "partial"].includes(post.status) && !NETWORKS.some((n) => post.published?.[n]?.error) && (
+        <p className="text-sm text-destructive">{post.error}</p>
       )}
-      {failed.map((n) => (
-        <p key={n} className="text-sm text-destructive">
-          {tc("failedOn", { network: t(`networks.${n}`), reason: post.published[n]?.error ?? "" })}
-        </p>
-      ))}
-      {post.error && post.status !== "published" && <p className="text-sm text-destructive">{post.error}</p>}
 
       {notes.length > 0 && (
         <ul className="flex flex-col gap-1 rounded-xl bg-warning/10 p-3 text-xs">

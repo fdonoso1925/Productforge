@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorBox, Loading } from "@/components/wizard/step-nav";
+import { SiteLink } from "./site-link";
 import { Link } from "@/i18n/navigation";
 import { ApiError, api } from "@/lib/api";
 import {
@@ -267,6 +268,16 @@ function CampaignRow({
             </span>
           </span>
         </button>
+        {(c.destinations ?? []).length > 0 && (
+          <span className="mt-1 flex max-w-[22rem] flex-col gap-0.5 pl-5.5">
+            {(c.destinations ?? []).slice(0, 3).map((url) => (
+              <SiteLink key={url} url={url} title={t("site")} />
+            ))}
+            {(c.destinations ?? []).length > 3 && (
+              <span className="text-xs text-muted-foreground">{t("moreSites", { count: (c.destinations ?? []).length - 3 })}</span>
+            )}
+          </span>
+        )}
       </td>
       <td className="p-2">
         <Badge variant={statusTone(c.status)}>{known(KNOWN_STATUSES, c.status) ? t(`statuses.${c.status}`) : c.status}</Badge>
@@ -358,6 +369,11 @@ function CampaignPanel({
                       <td className="p-2">
                         <span className="font-medium">{ad.name}</span>
                         {ad.adset && <span className="block text-muted-foreground">{ad.adset}</span>}
+                        {ad.url && (
+                          <span className="block max-w-[22rem]">
+                            <SiteLink url={ad.url} title={t("site")} />
+                          </span>
+                        )}
                       </td>
                       <td className="p-2 text-right tabular-nums">{money(ad.metrics.spend)}</td>
                       <td className="p-2 text-right tabular-nums">{formatMetric(ad.metrics.impressions, "int")}</td>

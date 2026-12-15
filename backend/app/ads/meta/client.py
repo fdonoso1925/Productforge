@@ -490,6 +490,20 @@ class MetaClient:
             },
         )
 
+    async def ad_destinations(self, campaign_id: str | None = None) -> list[dict]:
+        """Cada anuncio de la cuenta (o de una campaña) con su campaña y su creativo, para saber a
+        qué sitio web apunta. Solo lectura."""
+        params: dict[str, Any] = {
+            "fields": "id,campaign_id,creative{object_story_spec,asset_feed_spec,link_url,"
+            "object_url}",
+            "limit": "200",
+        }
+        if campaign_id:
+            params["filtering"] = [
+                {"field": "campaign.id", "operator": "EQUAL", "value": campaign_id}
+            ]
+        return await self._paginate(f"{self.account}/ads", params)
+
     async def report(
         self,
         *,

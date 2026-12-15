@@ -121,8 +121,54 @@ def budget(campaign: dict, currency: str) -> dict[str, Any] | None:
     return None
 
 
+def creative_url(creative: dict | None) -> str | None:
+    """El sitio web al que lleva un creativo de Meta (imagen, video, carrusel, dinámico o con
+    formatos por ubicación). Nulo si no lleva enlace (p. ej. mensajes o formularios)."""
+    if not creative:
+        return None
+    spec = creative.get("object_story_spec") or {}
+    link_data = spec.get("link_data") or {}
+    video = spec.get("video_data") or {}
+    template = spec.get("template_data") or {}
+    candidates = [
+        link_data.get("link"),
+        ((link_data.get("call_to_action") or {}).get("value") or {}).get("link"),
+        ((video.get("call_to_action") or {}).get("value") or {}).get("link"),
+        template.get("link"),
+        *(
+            u.get("website_url")
+            for u in (creative.get("asset_feed_spec") or {}).get("link_urls") or []
+        ),
+        creative.get("link_url"),
+        creative.get("object_url"),
+    ]
+    for url in candidates:
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            return url
+    return None
+
+
+def destinations(ads: list[dict]) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Sitios web por campaña (sin repetir, en orden de aparición) y por anuncio."""
+    by_campaign: dict[str, list[str]] = {}
+    by_ad: dict[str, str] = {}
+    for ad in ads:
+        url = creative_url(ad.get("creative"))
+        if not url:
+            continue
+        by_ad[str(ad.get("id"))] = url
+        urls = by_campaign.setdefault(str(ad.get("campaign_id") or ""), [])
+        if url not in urls:
+            urls.append(url)
+    return by_campaign, by_ad
+
+
 def campaign_report(
-    campaigns: list[dict], rows: list[dict], currency: str, app_campaign_ids: set[str]
+    campaigns: list[dict],
+    rows: list[dict],
+    currency: str,
+    app_campaign_ids: set[str],
+    sites: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Una fila por campaña (también las que no gastaron en el período) y los totales."""
     by_id: dict[str, dict] = {}
@@ -150,6 +196,7 @@ def campaign_report(
                 "created_time": c.get("created_time"),
                 "budget": budget(c, currency) if c else None,
                 "from_app": cid in app_campaign_ids,
+                "destinations": (sites or {}).get(cid, []),
                 "metrics": metrics(data["totals"], data["reach"] or None),
             }
         )
@@ -166,7 +213,7 @@ def daily_series(rows: list[dict]) -> list[dict[str, Any]]:
     return [{"day": d, **metrics(t)} for d, t in sorted(days.items())]
 
 
-def ad_rows(rows: list[dict]) -> list[dict[str, Any]]:
+def ad_rows(rows: list[dict], sites: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Una fila por anuncio de la campaña, el que más gastó primero."""
     ads: dict[str, dict] = {}
     for row in rows:
@@ -181,7 +228,7 @@ def ad_rows(rows: list[dict]) -> list[dict[str, Any]]:
         entry["totals"] = add(entry["totals"], totals_of(row))
         entry["reach"] += _number(row.get("reach"))
     out = [
-        {"id": aid, "name": e["name"], "adset": e["adset"],
+        {"id": aid, "name": e["name"], "adset": e["adset"], "url": (sites or {}).get(aid),
          "metrics": metrics(e["totals"], e["reach"] or None)}
         for aid, e in ads.items()
     ]  # fmt: skip

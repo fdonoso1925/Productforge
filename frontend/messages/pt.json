@@ -717,7 +717,8 @@
       "allMarkets": "Todos os mercados",
       "status": "Status",
       "allStatuses": "Todos os status",
-      "noMatches": "Nenhum lote corresponde aos filtros."
+      "noMatches": "Nenhum lote corresponde aos filtros.",
+      "site": "Site"
     },
     "fromProduct": "Criar anúncios",
     "status": {
@@ -1625,7 +1626,8 @@
       "sell": "Vender",
       "versions": "Versões"
     },
-    "aiCost": "Custo de IA"
+    "aiCost": "Custo de IA",
+    "site": "Site"
   },
   "campaigns": {
     "title": "Campanhas da Meta",
@@ -1689,7 +1691,9 @@
       "OUTCOME_LEADS": "Cadastros",
       "OUTCOME_AWARENESS": "Reconhecimento",
       "OUTCOME_APP_PROMOTION": "Promoção do app"
-    }
+    },
+    "site": "Site",
+    "moreSites": "e {count, plural, one {mais # site} other {mais # sites}}"
   },
   "price": {
     "currency": "Moeda",
@@ -1814,9 +1818,6 @@
       "prev": "Lâmina anterior",
       "next": "Próxima lâmina",
       "scheduledFor": "Agendado para {when}",
-      "seeOn": "Ver no {network}",
-      "publishedOn": "Publicado no {network}",
-      "failedOn": "{network} falhou: {reason}",
       "caption": "Texto do post",
       "captionHint": "{count} de {max} caracteres. As hashtags vão à parte.",
       "linkOnFacebook": "No Facebook, o seu link de compra é adicionado no final.",
@@ -1841,7 +1842,66 @@
       "rerenderHint": "Monta de novo a imagem ou o vídeo (outra foto, se houver), sem IA.",
       "discard": "Descartar",
       "schedulePast": "Escolha um horário futuro (pelo menos daqui a 2 minutos).",
-      "scheduleFar": "É possível agendar até 60 dias à frente."
+      "scheduleFar": "É possível agendar até 60 dias à frente.",
+      "previewWillLook": "Ver como vai ficar",
+      "previewPublished": "Ver como ficou"
+    },
+    "progress": {
+      "title": "Publicando…",
+      "starting": "Preparando a publicação…",
+      "steps": {
+        "connect": "Conectando com a Meta",
+        "upload": "Enviando imagem {done} de {total}",
+        "uploadVideo": "Enviando o vídeo para a Meta",
+        "processing": "A Meta está processando o arquivo",
+        "publish": "Publicando",
+        "link": "Obtendo o link da publicação"
+      },
+      "networkRunning": "em andamento · {percent}%",
+      "state": {
+        "waiting": "na fila",
+        "done": "publicado",
+        "failed": "falhou",
+        "running": "em andamento"
+      },
+      "hint": "Você pode sair desta tela: a publicação continua em segundo plano.",
+      "hintReel": "Um reel pode levar alguns minutos enquanto a Meta processa o vídeo. Você pode sair desta tela: continua em segundo plano.",
+      "doneAll": "Publicado 100 %",
+      "donePartial": "Publicado em parte",
+      "doneNone": "Não foi possível publicar",
+      "whatImage": "imagem publicada",
+      "whatCarousel": "carrossel de {count} imagens publicado",
+      "whatReel": "reel publicado",
+      "at": "em {when}",
+      "open": "Abrir no {network}",
+      "failedAt": "falhou ao {step} ({kind})",
+      "stepNames": {
+        "connect": "conectar com a Meta",
+        "upload": "enviar os arquivos",
+        "processing": "processar o arquivo na Meta",
+        "publish": "publicar",
+        "link": "obter o link"
+      },
+      "retryHint": "Corrija o indicado se precisar e clique em «Tentar de novo o que falhou»: o que já foi publicado não se repete."
+    },
+    "preview": {
+      "title": "Prévia",
+      "close": "Fechar",
+      "willLook": "Assim vai ficar ao publicar, com o texto final desta rede.",
+      "published": "Assim ficou publicado (o texto final desta rede).",
+      "notChosen": "não escolhida",
+      "notChosenHint": "Esta rede não está marcada para publicar: é só uma referência.",
+      "loading": "Carregando…",
+      "failed": "Não foi possível carregar a prévia.",
+      "slide": "Imagem {n} de {total}",
+      "more": "… mais",
+      "now": "Agora",
+      "like": "Curtir",
+      "comment": "Comentar",
+      "share": "Compartilhar",
+      "yourAccount": "sua_conta",
+      "yourPage": "Sua página",
+      "instagramLink": "No Instagram os links do texto não são clicáveis: o texto diz «link na bio». No Facebook vai o link de compra."
     }
   }
 }

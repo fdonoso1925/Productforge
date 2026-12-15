@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adsManagerUrl, known, KNOWN_STATUSES, periodQuery, statusTone } from "./campaigns";
+import { adsManagerUrl, known, KNOWN_STATUSES, periodQuery, siteLabel, statusTone } from "./campaigns";
 
 describe("campañas de Meta", () => {
   it("arma el período como preset o como rango de fechas", () => {
@@ -21,5 +21,15 @@ describe("campañas de Meta", () => {
     expect(statusTone("PAUSED")).toBe("secondary");
     expect(known(KNOWN_STATUSES, "PAUSED")).toBe(true);
     expect(known(KNOWN_STATUSES, "RARO")).toBe(false);
+  });
+});
+
+describe("sitio web del anuncio", () => {
+  it("muestra dominio y ruta, sin www, barra final ni parámetros", () => {
+    expect(siteLabel("https://www.pay.hotmart.com/X1/?utm_source=fb")).toBe("pay.hotmart.com/X1");
+    expect(siteLabel("https://culto-infantil-pronto.lovable.app/")).toBe("culto-infantil-pronto.lovable.app");
+    expect(siteLabel("javascript:alert(1)")).toBeNull();
+    expect(siteLabel("no es un enlace")).toBeNull();
+    expect(siteLabel(null)).toBeNull();
   });
 });
