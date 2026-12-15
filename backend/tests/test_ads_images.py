@@ -1065,3 +1065,31 @@ def test_only_your_own_uploaded_images_can_be_used() -> None:
         f"/ads/creatives/{creative['id']}/image", json={"image_id": str(uuid4())}
     )
     assert missing.status_code == 404
+
+
+def test_a_weak_ad_tries_another_template_with_the_same_text_and_keeps_the_better() -> None:
+    w, batch_id = reviewed_world(
+        [
+            VisualVerdict(score=4, issues=["Jerarquía confusa"], photo_hurts=False),
+            VisualVerdict(score=8, issues=[], photo_hurts=False),
+        ]
+    )
+    [creative] = render_all(w, batch_id)
+    assert creative["template_id"] == "photo_headline"  # la primera alternativa que se puede
+    assert "_photoheadline_" in creative["filename"]  # cambia de nombre con la plantilla
+    assert creative["score_notes"]["visual"]["score"] == 8
+    assert creative["copy"]["template_id"] == "photo_headline"
+    assert creative["copy"]["image"] == draft("headline_bold").image.model_dump(mode="json")
+    assert creative["image_provider"] == "a"  # la foto se conserva
+
+
+def test_a_weak_ad_keeps_its_template_when_the_alternative_is_not_better() -> None:
+    w, batch_id = reviewed_world(
+        [
+            VisualVerdict(score=5, issues=["Poco contraste"], photo_hurts=False),
+            VisualVerdict(score=4, issues=["Peor"], photo_hurts=False),
+        ]
+    )
+    [creative] = render_all(w, batch_id)
+    assert creative["template_id"] == "headline_bold"
+    assert creative["score_notes"]["visual"]["score"] == 5

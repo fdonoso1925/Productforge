@@ -1,15 +1,22 @@
 """Creativos, fase 8: subir un lote a Meta (siempre EN PAUSA) y traer sus métricas."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.ads.meta import structure
 from app.ads.meta.client import MetaError
-from app.ads.meta.jobs import campaign_ids, publishable, publishable_video, uses_split
+from app.ads.meta.jobs import (
+    apply_budget,
+    campaign_ids,
+    publishable,
+    publishable_video,
+    uses_split,
+)
 from app.api.ads import JobOut, owned_batch
 from app.auth import CurrentUser, get_current_user
 from app.deps import ServicesDep
@@ -119,6 +126,10 @@ class MetaBatchOut(BaseModel):
     synced_at: str | None = None
     video_totals: dict[str, float] | None = None
     active_ads: int = 0  # anuncios que alguien ya activó en Ads Manager
+    # Anuncios que Meta rechazó o limitó, con sus razones (de `ad_review_feedback`).
+    rejections: list[dict] = []
+    video_results: dict[str, dict[str, float]] = {}  # métricas por video (id → totales)
+    paused_at: str | None = None
     error: str | None = None
 
 
@@ -149,6 +160,9 @@ def batch_meta_out(state: dict, *, publishing: bool) -> MetaBatchOut:
         campaign_id=state.get("campaign_id"),
         synced_at=state.get("synced_at"),
         active_ads=sum(1 for v in statuses.values() if v == "ACTIVE"),
+        rejections=list(state.get("rejections") or []),
+        video_results=dict(state.get("video_results") or {}),
+        paused_at=state.get("paused_at"),
         error=state.get("error"),
     )
 
@@ -356,6 +370,51 @@ async def batch_to_meta(
         payload=payload,
     )
     return JobOut(job_id=UUID(job["id"]))
+
+
+class MetaEditIn(BaseModel):
+    """Cambios a la campaña ya creada. Activar no es una opción: eso se hace en Ads Manager."""
+
+    daily_budget: float | None = Field(default=None, gt=0, le=MAX_DAILY_BUDGET)
+    pause: bool = False
+
+    @model_validator(mode="after")
+    def something(self) -> "MetaEditIn":
+        if self.daily_budget is None and not self.pause:
+            raise ValueError("indica un presupuesto nuevo o pausar")
+        return self
+
+
+@router.put("/batches/{batch_id}/meta/campaign", dependencies=[Depends(work_rate_limit)])
+async def edit_meta_campaign(
+    batch_id: UUID, body: MetaEditIn, user: User, services: ServicesDep
+) -> MetaBatchOut:
+    """Cambia el presupuesto diario total o pone en pausa las campañas ya creadas del lote."""
+    batch = await owned_batch(services, batch_id, user)
+    await require_meta(services, user.id)
+    state = dict(batch.get("meta") or {})
+    ids = campaign_ids(state)
+    if not ids:
+        raise HTTPException(status.HTTP_409_CONFLICT, "este lote aún no se subió a Meta")
+    for kind in ("ad_meta_publish", "ad_meta_sync"):
+        if await services.jobs.active_for_batch(batch_id, kind=kind):
+            raise HTTPException(status.HTTP_409_CONFLICT, "ya hay una operación con Meta en curso")
+    meta = await resolve_meta(services, user.id)
+    try:
+        if body.daily_budget is not None:
+            currency = state.get("currency") or await meta.currency()
+            await apply_budget(meta, state, body.daily_budget, currency)
+            state["daily_budget"] = body.daily_budget
+        if body.pause:
+            for campaign_id in ids:
+                await meta.pause(campaign_id)
+            state["paused_at"] = datetime.now(UTC).isoformat()
+    except MetaError as exc:
+        # Lo que alcanzó a cambiar queda cambiado en Meta: se guarda lo que se sabe.
+        await services.ad_batches.update(batch_id, meta=state)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Meta: {exc}") from exc
+    await services.ad_batches.update(batch_id, meta=state)
+    return batch_meta_out(state, publishing=False)
 
 
 @router.post(

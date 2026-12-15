@@ -417,15 +417,40 @@ class MetaClient:
 
     async def ad_statuses(self, ad_ids: list[str]) -> dict[str, str]:
         """`effective_status` de cada anuncio (para avisar si Meta los rechazó o ya se activó)."""
-        out: dict[str, str] = {}
+        return {k: v["status"] for k, v in (await self.ad_reviews(ad_ids)).items()}
+
+    async def ad_reviews(self, ad_ids: list[str]) -> dict[str, dict]:
+        """Estado y revisión de políticas de cada anuncio: `{"status", "reasons"}`, con las
+        razones que da Meta cuando rechaza o limita un anuncio (`ad_review_feedback`)."""
+        out: dict[str, dict] = {}
         for i in range(0, len(ad_ids), 50):
             chunk = ad_ids[i : i + 50]
             data = await self._request(
-                "GET", "", params={"ids": ",".join(chunk), "fields": "effective_status"}
+                "GET",
+                "",
+                params={"ids": ",".join(chunk), "fields": "effective_status,ad_review_feedback"},
             )
             for ad_id, value in data.items():
-                out[ad_id] = (value or {}).get("effective_status", "")
+                value = value or {}
+                out[ad_id] = {
+                    "status": value.get("effective_status", ""),
+                    "reasons": review_reasons(value.get("ad_review_feedback")),
+                }
         return out
+
+    # ───────────────────────── edición (nunca activa) ─────────────────────────
+
+    async def set_daily_budget(self, object_id: str, amount: float) -> None:
+        """Nuevo presupuesto diario de una campaña (CBO) o de un conjunto (ABO)."""
+        currency = await self.currency()
+        await self._request(
+            "POST", object_id, params={"daily_budget": str(minor_units(amount, currency))}
+        )
+
+    async def pause(self, object_id: str) -> None:
+        """Pone en pausa una campaña. No hay contraparte para activar: eso se hace en Ads
+        Manager, donde el usuario decide gastar."""
+        await self._request("POST", object_id, params={"status": "PAUSED"})
 
     async def insights(self, ad_ids: list[str], since: str, until: str) -> list[dict]:
         """Filas diarias por anuncio entre dos fechas ISO (inclusive)."""
@@ -480,6 +505,29 @@ class MetaClient:
                 {"field": "campaign.id", "operator": "EQUAL", "value": campaign_id}
             ]
         return await self._paginate(f"{self.account}/insights", params)
+
+
+MAX_REASONS = 5
+
+
+def review_reasons(feedback: Any) -> list[dict[str, str]]:
+    """Las razones de `ad_review_feedback` (`{"global": {política: detalle},
+    "placement_specific": {ubicación: {política: detalle}}}`) como lista plana y sin repetir."""
+    if not isinstance(feedback, dict):
+        return []
+    found: list[dict[str, str]] = []
+    groups = [feedback.get("global")]
+    specific = feedback.get("placement_specific")
+    if isinstance(specific, dict):
+        groups += list(specific.values())
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        for policy, detail in group.items():
+            item = {"policy": str(policy)[:120], "detail": str(detail or "")[:500]}
+            if item not in found:
+                found.append(item)
+    return found[:MAX_REASONS]
 
 
 def _error_of(response: httpx.Response) -> MetaError:

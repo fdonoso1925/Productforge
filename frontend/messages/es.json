@@ -951,7 +951,20 @@
       "budgetHint": {
         "cbo": "Total del día: se divide en partes iguales entre las campañas.",
         "abo": "Total del día: se reparte en partes iguales entre los conjuntos."
-      }
+      },
+      "rejected": "{count, plural, one {Meta rechazó o limitó # anuncio} other {Meta rechazó o limitó # anuncios}}",
+      "rejectedHint": "Edita el texto o la imagen de esos anuncios y vuelve a subirlos; Meta los revisa de nuevo.",
+      "reviewStatus": {
+        "DISAPPROVED": "rechazado",
+        "WITH_ISSUES": "con restricciones"
+      },
+      "editBudget": "Nuevo presupuesto diario total ({currency})",
+      "applyBudget": "Cambiar presupuesto",
+      "applyBudgetConfirm": "Haz clic otra vez para cambiarlo en Meta",
+      "pauseAll": "Pausar todo",
+      "pauseAllConfirm": "Haz clic otra vez para pausar las campañas",
+      "editHint": "El presupuesto se reparte igual que al crearlas. Activar se hace en Ads Manager.",
+      "pausedAt": "Pausadas desde la app el {date}."
     },
     "angleNames": {
       "dolor": "Dolor",
@@ -1114,7 +1127,8 @@
       },
       "lemoOff": "Los estilos de Lemo aparecen cuando el renderizador de Lemo-Opuscar está instalado en el servidor.",
       "lemoHint": "Mismo guion y mismas reglas, otra estética. Lemo graba cada cuadro con un navegador: tarda unos 30 segundos.",
-      "restyle": "Componer en {look}"
+      "restyle": "Componer en {look}",
+      "metrics": "{impressions} impresiones · {clicks} clics · CTR {ctr} % · gasto {spend} · {purchases} ventas"
     },
     "metaPlan": {
       "title": "Lo que se subirá a Meta",

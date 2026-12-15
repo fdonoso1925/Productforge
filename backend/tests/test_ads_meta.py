@@ -258,6 +258,7 @@ class FakeMeta:
         self.ad_status = "PAUSED"
         self.gone: dict[str, str | None] = {}  # campañas borradas (None) o archivadas en Meta
         self.refuse_placements = False
+        self.review: dict[str, tuple[str, list]] = {}  # ad_id → (estado, razones)
 
     async def object_status(self, object_id: str) -> str | None:
         return self.gone.get(object_id, "PAUSED")
@@ -315,6 +316,19 @@ class FakeMeta:
 
     async def ad_statuses(self, ad_ids) -> dict[str, str]:
         return {a: self.ad_status for a in ad_ids}
+
+    async def ad_reviews(self, ad_ids) -> dict[str, dict]:
+        return {
+            a: {"status": self.review.get(a, (self.ad_status, []))[0],
+                "reasons": self.review.get(a, (self.ad_status, []))[1]}
+            for a in ad_ids
+        }  # fmt: skip
+
+    async def set_daily_budget(self, object_id, amount) -> None:
+        self._id("budget", object_id=object_id, amount=amount)
+
+    async def pause(self, object_id) -> None:
+        self._id("pause", object_id=object_id)
 
     def kinds(self, kind: str) -> list[dict]:
         return [info for k, info in self.created if k == kind]
@@ -948,3 +962,111 @@ def test_failed_enqueue_keeps_campaign_and_ads(monkeypatch) -> None:
     assert publish(w, batch_id, new_campaign=True).status_code == 503
     assert w.batches.rows[batch_id]["meta"] == old
     assert w.creatives.rows == images
+
+
+# ───────────────────── rechazos, métricas por video y edición ─────────────────────
+
+
+def test_meta_review_feedback_becomes_a_flat_list_of_reasons() -> None:
+    from app.ads.meta.client import review_reasons
+
+    feedback = {
+        "global": {"Contenido para adultos": "La imagen sugiere…"},
+        "placement_specific": {"instagram": {"Contenido para adultos": "La imagen sugiere…",
+                                             "Afirmaciones de salud": "Promete resultados"}},
+    }  # fmt: skip
+    assert review_reasons(feedback) == [
+        {"policy": "Contenido para adultos", "detail": "La imagen sugiere…"},
+        {"policy": "Afirmaciones de salud", "detail": "Promete resultados"},
+    ]
+    assert review_reasons(None) == [] and review_reasons("x") == []
+
+
+def test_sync_shows_which_ads_meta_rejected_and_why() -> None:
+    w, batch_id, meta = meta_world()
+    publish(w, batch_id)
+    w.run_worker()
+    creative = next(iter(w.creatives.rows.values()))
+    reason = {"policy": "Afirmaciones engañosas", "detail": "Promete un resultado garantizado"}
+    meta.review = {creative["meta"]["ad_id"]: ("DISAPPROVED", [reason])}
+    w.client.post(f"/ads/batches/{batch_id}/meta/sync")
+    w.run_worker()
+    state = w.client.get(f"/ads/batches/{batch_id}/meta").json()
+    [rejection] = state["rejections"]
+    assert rejection["id"] == creative["id"] and rejection["kind"] == "image"
+    assert rejection["name"] == creative["filename"] and rejection["status"] == "DISAPPROVED"
+    assert rejection["reasons"] == [reason]
+
+
+def test_sync_gives_each_video_its_own_metrics() -> None:
+    w, batch_id, meta = split_world(images=0, videos=1)
+    publish(w, batch_id, budget_mode="cbo")
+    w.run_worker()
+    video = next(iter(w.videos.rows.values()))
+    ad = video["meta"]["ad_id"]
+    meta.insight_rows = [
+        {"ad_id": ad, "date_start": "2026-10-20", "spend": "5", "impressions": "900",
+         "inline_link_clicks": "12"},
+        {"ad_id": ad, "date_start": "2026-10-21", "spend": "3", "impressions": "600",
+         "inline_link_clicks": "6"},
+    ]  # fmt: skip
+    w.client.post(f"/ads/batches/{batch_id}/meta/sync")
+    w.run_worker()
+    results = w.client.get(f"/ads/batches/{batch_id}/meta").json()["video_results"]
+    assert results[video["id"]]["spend"] == 8 and results[video["id"]]["impressions"] == 1500
+    assert results[video["id"]]["clicks"] == 18
+
+
+def test_the_daily_budget_of_a_3_1_5_campaign_is_split_again_between_its_campaigns() -> None:
+    w, batch_id, meta = split_world(images=12, videos=0)
+    publish(w, batch_id, budget_mode="cbo", daily_budget=30)
+    w.run_worker()
+    plan = w.batches.rows[batch_id]["meta"]["campaigns"]
+    response = w.client.put(f"/ads/batches/{batch_id}/meta/campaign", json={"daily_budget": 45})
+    assert response.status_code == 200, response.text
+    assert response.json()["daily_budget"] == 45
+    changes = {b["object_id"]: b["amount"] for b in meta.kinds("budget")}
+    assert set(changes) == {c["campaign_id"] for c in plan}
+    assert sum(changes.values()) == 45
+    assert not meta.kinds("pause")
+    # Publicar de nuevo con el presupuesto nuevo ya no es un «ajuste cambiado».
+    again = publish(w, batch_id, budget_mode="cbo", daily_budget=45)
+    assert again.status_code == 202, again.text
+
+
+def test_an_abo_campaign_spreads_the_new_budget_across_its_adsets() -> None:
+    w, batch_id, meta = meta_world()
+    publish(w, batch_id, budget_mode="abo", daily_budget=20)
+    w.run_worker()
+    adsets = w.batches.rows[batch_id]["meta"]["adset_ids"]
+    assert (
+        w.client.put(
+            f"/ads/batches/{batch_id}/meta/campaign", json={"daily_budget": 30}
+        ).status_code
+        == 200
+    )
+    changes = {b["object_id"]: b["amount"] for b in meta.kinds("budget")}
+    assert set(changes) == set(adsets.values()) and sum(changes.values()) == 30
+
+
+def test_campaigns_can_be_paused_from_the_app_but_never_activated() -> None:
+    from app.ads.meta.client import MetaClient
+
+    w, batch_id, meta = split_world(images=12, videos=0)
+    publish(w, batch_id, budget_mode="cbo")
+    w.run_worker()
+    response = w.client.put(f"/ads/batches/{batch_id}/meta/campaign", json={"pause": True})
+    assert response.status_code == 200 and response.json()["paused_at"]
+    assert len(meta.kinds("pause")) == len(w.batches.rows[batch_id]["meta"]["campaigns"])
+    assert not [name for name in dir(MetaClient) if "activ" in name.lower()]
+
+
+def test_editing_needs_a_published_batch_and_a_real_change() -> None:
+    w, batch_id, _ = meta_world()
+    url = f"/ads/batches/{batch_id}/meta/campaign"
+    assert w.client.put(url, json={"daily_budget": 10}).status_code == 409  # sin campaña
+    publish(w, batch_id)
+    w.run_worker()
+    assert w.client.put(url, json={}).status_code == 422
+    assert w.client.put(url, json={"daily_budget": 0}).status_code == 422
+    assert w.client.put(url, json={"daily_budget": 5000}).status_code == 422
