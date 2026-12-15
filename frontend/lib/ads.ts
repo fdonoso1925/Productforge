@@ -238,8 +238,28 @@ export type MetaBatch = {
     purchases: number;
     revenue: number;
   } | null;
+  /** Anuncios que Meta rechazó o limitó, con sus razones. */
+  rejections?: MetaRejection[];
+  /** Métricas de cada video subido (id del video → totales). */
+  video_results?: Record<string, MetricTotals>;
+  paused_at?: string | null;
   error: string | null;
 };
+
+export type MetricTotals = { impressions: number; clicks: number; spend: number; purchases: number; revenue: number };
+
+export type MetaRejection = {
+  kind: "image" | "video";
+  id: string;
+  name: string;
+  status: string;
+  reasons: { policy: string; detail: string }[];
+};
+
+/** CTR en % con un decimal (vacío si aún no hay impresiones). */
+export function ctrOf(totals: MetricTotals): string {
+  return totals.impressions > 0 ? ((100 * totals.clicks) / totals.impressions).toFixed(1) : "";
+}
 
 export type BudgetMode = "cbo" | "abo";
 export const BUDGET_MODES: BudgetMode[] = ["cbo", "abo"]; // el primero es el recomendado

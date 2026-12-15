@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ErrorBox } from "@/components/wizard/step-nav";
-import { LEMO_STYLES, lookFromKey, lookKey, type BatchRow, type VideoEngines, type VideoRatio, type VideoRow } from "@/lib/ads";
+import { LEMO_STYLES, ctrOf, lookFromKey, lookKey, type BatchRow, type MetricTotals, type VideoEngines, type VideoRatio, type VideoRow } from "@/lib/ads";
 import { ApiError, api } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { PolicyBadge } from "./policy-badge";
@@ -33,6 +33,8 @@ export function VideosPanel({ batch }: { batch: BatchRow }) {
   const [ratio, setRatio] = useState<VideoRatio>("9x16");
   // Estilo: motion graphics (el motor propio) o Lemo-Opuscar con uno de sus estilos, si está instalado.
   const [engines, setEngines] = useState<VideoEngines | null>(null);
+  // Métricas de Meta por video (solo los subidos; la sincronización las trae cada 6 h).
+  const [metrics, setMetrics] = useState<Record<string, MetricTotals>>({});
   const [look, setLook] = useState("motion");
   useEffect(() => {
     let alive = true;
@@ -44,6 +46,19 @@ export function VideosPanel({ batch }: { batch: BatchRow }) {
       alive = false;
     };
   }, []);
+
+  const inMeta = videos.some((v) => v.meta?.ad_id);
+  useEffect(() => {
+    if (!inMeta) return;
+    let alive = true;
+    api.adsMeta(batch.id).then(
+      (state) => alive && setMetrics(state.video_results ?? {}),
+      () => undefined, // accesorio: sin métricas, el panel sigue igual
+    );
+    return () => {
+      alive = false;
+    };
+  }, [batch.id, inMeta]);
 
   const load = useCallback(async () => {
     const { data, error: failure } = await createClient()
@@ -210,6 +225,17 @@ export function VideosPanel({ batch }: { batch: BatchRow }) {
                 )}
                 {video.script && (
                   <p className="line-clamp-2 text-sm font-medium">{video.script.hook_lines.join(" ")}</p>
+                )}
+                {metrics[video.id] && (
+                  <p className="text-xs">
+                    {t("metrics", {
+                      impressions: metrics[video.id].impressions,
+                      clicks: metrics[video.id].clicks,
+                      ctr: ctrOf(metrics[video.id]) || "0",
+                      spend: metrics[video.id].spend,
+                      purchases: metrics[video.id].purchases,
+                    })}
+                  </p>
                 )}
                 <p className="truncate text-xs text-muted-foreground">
                   {video.avatar}

@@ -329,3 +329,11 @@ describe("estilo del video (motor + estilo de Lemo)", () => {
     expect(lookFromKey("lemo:grafiti")).toEqual({ engine: "motion", style: null });
   });
 });
+
+describe("ctrOf", () => {
+  it("da el CTR en % con un decimal y nada sin impresiones", async () => {
+    const { ctrOf } = await import("./ads");
+    expect(ctrOf({ impressions: 1500, clicks: 18, spend: 8, purchases: 0, revenue: 0 })).toBe("1.2");
+    expect(ctrOf({ impressions: 0, clicks: 0, spend: 0, purchases: 0, revenue: 0 })).toBe("");
+  });
+});

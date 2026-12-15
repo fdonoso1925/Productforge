@@ -34,6 +34,8 @@ PURCHASE_TYPES = ("omni_purchase", "purchase")
 SYNC_DAYS_BACK = 30
 # Un lote publicado se vuelve a leer cada tanto desde el worker.
 PUBLISHED_STATUSES = {"done", "partial"}
+# Meta no los entrega (rechazados) o los entrega con restricciones.
+REJECTED = {"DISAPPROVED", "WITH_ISSUES"}
 
 
 def purchase_value(rows: list[dict] | None) -> float:
@@ -270,6 +272,30 @@ def uses_split(state: dict) -> bool:
         return True
     already = state.get("campaign_id") or state.get("adset_id") or state.get("adset_ids")
     return state.get("budget_mode") == "cbo" and not already
+
+
+async def apply_budget(meta: MetaClient, state: dict, total: float, currency: str) -> None:
+    """Cambia el presupuesto diario TOTAL de una campaña ya creada, respetando su estructura:
+    3-1-5 lo reparte entre sus campañas, ABO entre sus conjuntos y CBO de una campaña lo pone en
+    la campaña. Valida el reparto antes de tocar nada en Meta."""
+    if state.get("structure") == structure.STRUCTURE:
+        plan = [c for c in state.get("campaigns") or [] if c.get("campaign_id")]
+        if not plan:
+            raise MetaError("la campaña aún no terminó de crearse")
+        shares = structure.split_budget(total, len(plan), currency)
+        for campaign, share in zip(plan, shares, strict=True):
+            await meta.set_daily_budget(campaign["campaign_id"], share)
+    elif state.get("adset_ids") and state.get("budget_mode") == "abo":
+        adsets = dict(state["adset_ids"])
+        shares = angle_budgets("abo", total, sorted(adsets), currency)
+        for angle, adset_id in sorted(adsets.items()):
+            await meta.set_daily_budget(adset_id, float(shares[angle] or 0))
+    elif state.get("adset_id") and not state.get("adset_ids"):
+        await meta.set_daily_budget(state["adset_id"], total)  # un solo conjunto (anterior)
+    elif state.get("campaign_id"):
+        await meta.set_daily_budget(state["campaign_id"], total)  # CBO de una campaña
+    else:
+        raise MetaError("este lote aún no tiene campaña en Meta")
 
 
 def campaign_ids(state: dict) -> list[str]:
@@ -509,11 +535,38 @@ async def run_ad_meta_sync(job: dict, deps: Any) -> None:
                 field: metrics[field]
                 for field in ("impressions", "clicks", "spend", "purchases", "revenue")
             }
-    statuses = await meta.ad_statuses(ids)
+    reviews = await meta.ad_reviews(ids)
+    statuses = {ad: r["status"] for ad, r in reviews.items()}
+    rejections = []
+    for ad, review in reviews.items():
+        if review["status"] not in REJECTED and not review["reasons"]:
+            continue
+        row, kind = (by_ad[ad], "image") if ad in by_ad else (video_ads.get(ad), "video")
+        if row is None:
+            continue
+        rejections.append(
+            {
+                "kind": kind,
+                "id": row["id"],
+                "name": row.get("filename") or "",
+                "status": review["status"],
+                "reasons": review["reasons"],
+            }
+        )
+    video_results = {
+        video_ads[ad]["id"]: {
+            field: round(sum(day[field] for day in days.values()), 2)
+            for field in ("impressions", "clicks", "spend", "purchases", "revenue")
+        }
+        for ad, days in daily.items()
+        if days
+    }
     state = {
         **(batch.get("meta") or {}),
         "statuses": statuses,
+        "rejections": rejections,
         "video_daily": daily,
+        "video_results": video_results,
         "synced_at": datetime.now(UTC).isoformat(),
     }
     await deps.batches.update(batch["id"], meta=state)

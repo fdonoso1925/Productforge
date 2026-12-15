@@ -1,6 +1,6 @@
 "use client";
 
-import { RefreshCw, Rocket } from "lucide-react";
+import { Pause, RefreshCw, Rocket, ShieldAlert } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -47,6 +47,7 @@ export function MetaPanel({
   const [error, setError] = useState<string | null>(null);
   // La campaña del lote sigue en Meta con otros ajustes: qué cambió (para ofrecer una nueva).
   const [conflict, setConflict] = useState<string[] | null>(null);
+  const [newBudget, setNewBudget] = useState("");
   const [form, setForm] = useState<{
     link: string;
     objective: string;
@@ -206,6 +207,68 @@ export function MetaPanel({
             </p>
           )}
           {state.active_ads > 0 && <p className="font-medium text-amber-600">{t("active", { count: state.active_ads })}</p>}
+          {(state.rejections ?? []).length > 0 && (
+            <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+              <p className="flex items-center gap-2 font-medium text-destructive">
+                <ShieldAlert className="size-4" aria-hidden />
+                {t("rejected", { count: state.rejections!.length })}
+              </p>
+              <ul className="flex flex-col gap-2 text-xs">
+                {state.rejections!.map((r) => (
+                  <li key={r.id}>
+                    <span className="font-medium">{r.name}</span>
+                    <span className="text-muted-foreground"> · {t(`reviewStatus.${r.status === "WITH_ISSUES" ? "WITH_ISSUES" : "DISAPPROVED"}`)}</span>
+                    {r.reasons.map((reason) => (
+                      <p key={reason.policy} className="text-muted-foreground">
+                        <span className="font-medium text-foreground">{reason.policy}:</span> {reason.detail}
+                      </p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">{t("rejectedHint")}</p>
+            </div>
+          )}
+          {state.campaign_id && (state.status === "done" || state.status === "partial") && (
+            <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="meta-new-budget">{t("editBudget", { currency: account.currency ?? "" })}</Label>
+                <Input
+                  id="meta-new-budget"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step="0.01"
+                  className="w-32"
+                  placeholder={state.daily_budget != null ? String(state.daily_budget) : ""}
+                  value={newBudget}
+                  onChange={(e) => setNewBudget(e.target.value)}
+                />
+              </div>
+              <ConfirmButton
+                size="sm"
+                label={t("applyBudget")}
+                confirmLabel={t("applyBudgetConfirm")}
+                disabled={!(Number(newBudget) > 0) || Number(newBudget) === state.daily_budget}
+                onConfirm={() => void run(async () => {
+                  await api.adsMetaEdit(batchId, { daily_budget: Number(newBudget) });
+                  setNewBudget("");
+                })}
+              />
+              <ConfirmButton
+                size="sm"
+                icon={<Pause aria-hidden />}
+                label={t("pauseAll")}
+                confirmLabel={t("pauseAllConfirm")}
+                onConfirm={() => void run(() => api.adsMetaEdit(batchId, { pause: true }))}
+              />
+              <p className="w-full text-xs text-muted-foreground">
+                {state.paused_at
+                  ? t("pausedAt", { date: new Date(state.paused_at).toLocaleString() })
+                  : t("editHint")}
+              </p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="outline"

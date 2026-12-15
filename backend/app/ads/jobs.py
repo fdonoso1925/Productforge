@@ -434,6 +434,11 @@ def image_request(
 
 async def switch_to_fallback(deps: AdDeps, batch: dict, creative: dict) -> None:
     """Sin foto disponible el creativo pasa a la plantilla de solo texto (y cambia de nombre)."""
+    await switch_template(deps, batch, creative, FALLBACK_TEMPLATE)
+
+
+async def switch_template(deps: AdDeps, batch: dict, creative: dict, template_id: str) -> None:
+    """El creativo pasa a otra plantilla con el mismo texto (y cambia de nombre de archivo)."""
     brief = batch_brief(batch)
     taken = {c["filename"] for c in await deps.creatives.list_for_batch(batch["id"])}
     filename, version = next_filename(
@@ -441,12 +446,12 @@ async def switch_to_fallback(deps: AdDeps, batch: dict, creative: dict) -> None:
         product_name=brief.product_name,
         market=batch["market"],
         angle=creative["angle"],
-        template_id=FALLBACK_TEMPLATE,
+        template_id=template_id,
         ratio=creative["ratio"],
     )
-    draft = draft_of(creative).model_copy(update={"template_id": FALLBACK_TEMPLATE})
+    draft = draft_of(creative).model_copy(update={"template_id": template_id})
     values = {
-        "template_id": FALLBACK_TEMPLATE,
+        "template_id": template_id,
         "filename": filename,
         "version": version,
         "copy": draft.model_dump(mode="json"),
@@ -486,10 +491,10 @@ async def render_creative(
     if routed is None and definition.uses_image:
         await switch_to_fallback(deps, batch, creative)
 
-    def compose(photo: RoutedImage | None) -> bytes:
+    def compose(photo: RoutedImage | None, target: dict | None = None) -> bytes:
         return compose_png(
             deps.renderer,
-            creative,
+            target or creative,
             template=template,
             brief=brief,
             market=batch["market"],
@@ -510,6 +515,24 @@ async def render_creative(
         second = await review_visual(deps, batch, creative, plain)
         if second is None or second.score >= verdict.score:
             png, verdict, routed = plain, second or verdict, None
+    if verdict is not None and verdict.score < VISUAL_MIN:
+        # Se ve flojo: se prueba UNA plantilla distinta con el mismo texto y la misma foto, y se
+        # queda la que el revisor ve mejor (nunca cambia el texto).
+        alt = alternative_template(deps, batch, creative, has_photo=routed is not None)
+        if alt is not None:
+            trial = {**creative, "template_id": alt}
+            trial["copy"] = (
+                draft_of(creative).model_copy(update={"template_id": alt}).model_dump(mode="json")
+            )
+            try:
+                other = await asyncio.to_thread(compose, routed, trial)
+            except Exception:
+                logger.warning("creativo %s: falló la plantilla %s", creative["id"], alt)
+            else:
+                second = await review_visual(deps, batch, trial, other)
+                if second is not None and second.score > verdict.score:
+                    await switch_template(deps, batch, creative, alt)
+                    png, verdict = other, second
     if verdict is not None:
         notes = dict(creative.get("score_notes") or {})
         notes["visual"] = verdict.model_dump(mode="json", exclude={"photo_hurts"})
@@ -529,6 +552,28 @@ async def render_creative(
 
 
 OWN = "own"  # `image_provider` de una imagen subida por el usuario
+VISUAL_MIN = 6  # con menos, la revisión visual prueba otra plantilla
+# Plantillas a probar cuando un anuncio se ve flojo, de la más robusta a la más específica.
+ALTERNATIVES = ("headline_bold", "photo_headline", "question", "checklist", "how")
+
+
+def alternative_template(
+    deps: AdDeps, batch: dict, creative: dict, *, has_photo: bool
+) -> str | None:
+    """La primera plantilla distinta donde el MISMO texto cumple todas las reglas (bullets,
+    largos…) y que se puede dibujar (las de foto, solo si hay foto)."""
+    draft = draft_of(creative)
+    brief = batch_brief(batch)
+    for alt in ALTERNATIVES:
+        definition = deps.renderer.templates.get(alt)
+        if alt == creative["template_id"] or definition is None:
+            continue
+        if definition.uses_image and not has_photo:
+            continue
+        candidate = draft.model_copy(update={"template_id": alt})
+        if not rules.check_draft(candidate, allowed_templates=[alt], brief=brief, proofs=[]):
+            return alt
+    return None
 
 
 async def own_image(deps: AdDeps, creative: dict) -> RoutedImage | None:
