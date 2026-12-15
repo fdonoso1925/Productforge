@@ -74,11 +74,13 @@ def product(design: str, title: str = "Desobedece") -> dict:
     }
 
 
-def test_only_the_editorial_design_gets_a_spine_with_the_shortest_title() -> None:
-    assert book_spine(SETTINGS.templates_dir, product("template")) is None
-    spine = book_spine(SETTINGS.templates_dir, product("editorial"))
-    assert spine is not None and spine.title == "Desobedece"
-    assert spine.font.endswith(".ttf")
+def test_every_book_gets_a_spine_with_the_shortest_title_in_its_design_colors() -> None:
+    editorial = book_spine(SETTINGS.templates_dir, product("editorial"))
+    assert editorial.title == "Desobedece" and editorial.font.endswith(".ttf")
+    plain = book_spine(SETTINGS.templates_dir, product("template"))
+    # Las demás plantillas: lomo del color de marca, con la tinta legible encima.
+    assert plain.title == "Desobedece" and plain.paper == "#1F1A17"
+    assert plain.paper != editorial.paper
 
 
 def test_the_book_mockup_shows_the_spine() -> None:
@@ -86,9 +88,9 @@ def test_the_book_mockup_shows_the_spine() -> None:
     raw = io.BytesIO()
     cover.save(raw, "PNG")
     spine = book_spine(SETTINGS.templates_dir, product("editorial", "Un título muy largo " * 6))
-    plain = Image.open(io.BytesIO(render_mockup("book", raw.getvalue())))
-    with_spine = Image.open(io.BytesIO(render_mockup("book", raw.getvalue(), spine)))
-    assert with_spine.width > plain.width
+    plain = render_mockup("book", raw.getvalue())
+    with_spine = render_mockup("book", raw.getvalue(), spine)
+    assert with_spine != plain  # el lomo lleva el título
     assert render_mockup("bundle", raw.getvalue(), spine)  # el pack también lo dibuja
     assert render_mockup("tablet", raw.getvalue(), spine)  # el resto lo ignora
 
@@ -124,9 +126,10 @@ def test_ads_and_videos_use_the_real_product_cover_with_its_spine() -> None:
     cover = asyncio.run(batch_cover(deps, batch, template))
     assert cover.png.startswith(b"\x89PNG") and cover.spine is not None
     assert cover.spine.title == "Desobedece"
-    # La tapa de la plantilla no lleva lomo.
+    # La tapa de la plantilla también lleva lomo con el título, en el color de marca.
     deps.products = FakeProducts({**row, "cover": {"art": "auto", "design": "template"}})
-    assert asyncio.run(batch_cover(deps, batch, template)).spine is None
+    plain = asyncio.run(batch_cover(deps, batch, template)).spine
+    assert plain is not None and plain.paper == template.palette.primary
 
 
 # ───────────────────── plantillas «Libro editorial» con varios diseños ─────────────────────
