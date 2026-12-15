@@ -23,6 +23,7 @@ from app.api import (
     meta_reports,
     pages,
     products,
+    social,
 )
 from app.auth import CurrentUser, get_current_user
 from app.config import get_settings
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(hotmart.router)
     app.include_router(integrations.router)
     app.include_router(pages.router)
+    app.include_router(social.router)
 
     @app.exception_handler(CredentialsUnavailable)
     async def credentials_unavailable(_: Request, exc: CredentialsUnavailable) -> JSONResponse:

@@ -6,6 +6,7 @@ En tests se reemplazan con `app.dependency_overrides`.
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends
 
@@ -40,12 +41,16 @@ from app.db.supabase import (
 from app.hotmart.client import HotmartClient
 from app.hotmart.fx import FxRates
 from app.hotmart.sync import HotmartRepo
-from app.integrations.credentials import CredentialRepo, CredentialStore
+from app.integrations.credentials import CredentialRepo, CredentialStore, resolve_meta
 from app.pages.jobs import PageDeps
 from app.pages.repo import SalesPageRepo
 from app.pages.strategy import PageService
 from app.pipeline.generate import PipelineDeps
 from app.pipeline.uploads import UploadQueue
+from app.social.jobs import SocialDeps
+from app.social.publish import SocialPublisher
+from app.social.repo import SocialPostRepo, SocialSetRepo
+from app.social.strategy import SocialService
 from app.storage.crypto import TokenCipher
 from app.storage.google_drive import GoogleConfig, GoogleDrive
 from app.storage.supabase_storage import SupabaseStorage
@@ -78,6 +83,28 @@ class Services:
     sales_pages: SalesPageRepo | None = None
     page_service: PageService | None = None
     ad_videos: AdVideoRepo | None = None
+    social_sets: SocialSetRepo | None = None
+    social_posts: SocialPostRepo | None = None
+    social_service: SocialService | None = None
+
+    def social_deps(self) -> SocialDeps:
+        async def publisher(user_id: UUID) -> SocialPublisher | None:
+            meta = await resolve_meta(self, user_id)
+            return SocialPublisher(meta) if meta is not None and meta.configured() else None
+
+        return SocialDeps(
+            service=self.social_service,  # type: ignore[arg-type]
+            sets=self.social_sets,
+            posts=self.social_posts,
+            jobs=self.jobs,
+            storage=self.storage,
+            renderer=self.ad_renderer,
+            templates_dir=self.settings.templates_dir,
+            products=self.products,
+            images=self.ad_images,
+            ads=self.ads(),
+            publisher=publisher,
+        )
 
     def page_deps(self) -> PageDeps:
         return PageDeps(
@@ -201,6 +228,9 @@ def build_services(settings: Settings) -> Services:
         sales_pages=SalesPageRepo(db),
         ad_videos=AdVideoRepo(db),
         page_service=PageService(content),
+        social_sets=SocialSetRepo(db),
+        social_posts=SocialPostRepo(db),
+        social_service=SocialService(content),
     )
 
 

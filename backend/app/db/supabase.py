@@ -282,19 +282,21 @@ class JobRepo:
         product_id: UUID | None = None,
         batch_id: UUID | None = None,
         page_id: UUID | None = None,
+        social_set_id: UUID | None = None,
     ) -> Row:
-        """Un job cuelga de un producto, de un lote de anuncios (`batch_id`) o de una página."""
-        [row] = await self._db.insert(
-            "jobs",
-            {
-                "product_id": str(product_id) if product_id else None,
-                "batch_id": str(batch_id) if batch_id else None,
-                "page_id": str(page_id) if page_id else None,
-                "user_id": str(user_id),
-                "kind": kind,
-                "payload": payload,
-            },
-        )
+        """Un job cuelga de un producto, de un lote de anuncios (`batch_id`), de una página o de
+        un conjunto de publicaciones (`social_set_id`)."""
+        values: Row = {
+            "product_id": str(product_id) if product_id else None,
+            "batch_id": str(batch_id) if batch_id else None,
+            "page_id": str(page_id) if page_id else None,
+            "user_id": str(user_id),
+            "kind": kind,
+            "payload": payload,
+        }
+        if social_set_id:  # la columna llega con la migración de redes sociales
+            values["social_set_id"] = str(social_set_id)
+        [row] = await self._db.insert("jobs", values)
         return row
 
     async def claim(self) -> Row | None:
