@@ -22,6 +22,7 @@ from app.generators.cover import (
     editorial_variant,
     image_path,
     is_editorial,
+    legible,
     stored_spec,
     veil_for,
 )
@@ -35,24 +36,29 @@ from app.video.style import fonts_from
 logger = logging.getLogger("productforge.cover")
 
 
-def book_spine(templates_dir: Path, product: dict, title: str | None = None) -> Spine | None:
-    """Con la portada editorial, el libro del mockup muestra su lomo con el título (el más corto
-    entre el nombre del paquete y el de la pieza principal, para que quepa)."""
+def book_spine(templates_dir: Path, product: dict, title: str | None = None) -> Spine:
+    """El lomo del libro de los mockups, con el título (el más corto entre el nombre del paquete
+    y el de la pieza principal, para que quepa). Con la portada editorial usa sus colores; con
+    las demás plantillas, el color de marca con tinta y filetes legibles."""
     template = load_template(templates_dir, product["template_id"])
-    if not is_editorial(template, stored_spec(product)):
-        return None
     outline = product.get("outline") or {}
     names = [
         n for n in ((outline.get("main") or {}).get("title"), outline.get("product_name")) if n
     ]
     if title:  # el lomo de otra pieza (un order bump) lleva su propio título
         names = [title]
-    colors = editorial_colors(template.palette, editorial_variant(template))
+    p = template.palette
+    if is_editorial(template, stored_spec(product)):
+        colors = editorial_colors(p, editorial_variant(template))
+        paper, ink, gold = colors["spine"], colors["ink"], colors["gold"]
+    else:
+        paper = p.primary
+        ink, gold = legible(p.on_primary, paper, 4.5), legible(p.accent, paper, 3)
     return Spine(
         title=min(names, key=len) if names else (product.get("title") or ""),
-        paper=colors["spine"],
-        ink=colors["ink"],
-        gold=colors["gold"],
+        paper=paper,
+        ink=ink,
+        gold=gold,
         font=str(fonts_from(template, templates_dir).heading),
     )
 

@@ -195,95 +195,152 @@ def _down(image: Image.Image) -> Image.Image:
 # ───────────────────────────── libro ─────────────────────────────
 
 
+def _plain_spine(cover: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Lomo sin título (cuando no hay `Spine`): el color del borde de la portada, redondeado."""
+    w, h = size
+    face = Image.new("RGBA", size, _shade(_edge_color(cover), 0.82) + (255,))
+    shade = Image.new("L", size, 0)
+    shade.paste(_gradient((w // 2, h), 110, 10), (0, 0))
+    shade.paste(_gradient((w - w // 2, h), 10, 120), (w // 2, 0))
+    dark = Image.new("RGBA", size, (0, 0, 0, 0))
+    dark.putalpha(shade)
+    return Image.alpha_composite(face, dark)
+
+
 def _book(cover: Image.Image, width: int = 760, spine: Spine | None = None) -> Image.Image:
-    """Libro de tapa dura girado unos grados: portada en perspectiva, lomo, hojas y sombra.
-    Con `spine`, el libro se ve desde la izquierda: lomo con el título y sin el canto de hojas."""
-    W = width * SS
-    H = round(W * BOOK_RATIO) + 160 * SS
-    front_w = round(W * 0.78)
+    """Libro de tapa dura en tres cuartos: lomo a la izquierda (con el título si hay `Spine`),
+    tapa en perspectiva con la bisagra marcada, luz desde la izquierda, brillo de laminado, canto
+    de la tapa y sombras de contacto y de piso."""
+    front_w = round(width * 0.74) * SS
     front_h = round(front_w * BOOK_RATIO)
-    spine_w = round(front_w * 0.12) if spine else 0  # ancho del lomo ya en perspectiva
-    canvas_size = (W + 120 * SS + spine_w, H)
-    x0, y0 = 60 * SS + spine_w, 40 * SS
-    depth = round(front_w * 0.075)  # grosor de las hojas hacia la derecha
-    drop = round(front_h * 0.028)  # cuánto «se aleja» el borde derecho (perspectiva)
+    spine_w = round(front_w * 0.085)  # ancho del lomo ya en perspectiva
+    near = round(front_h * 0.012)  # la bisagra es lo más cercano: casi sin recorte
+    far = round(front_h * 0.055)  # el borde derecho, más lejos, se acorta
+    back = round(front_h * 0.022)  # el borde de atrás del lomo
+    margin = 90 * SS
+    size = (spine_w + front_w + 2 * margin, front_h + 2 * margin)
+    x_spine, x0, y0 = margin, margin + spine_w, margin
 
+    # Tapa: la portada con la bisagra (surco oscuro + filo de luz) y la luz de izquierda a derecha.
     face = _cover_fit(cover, (front_w, front_h))
-    # Lomo: el borde izquierdo oscurecido y un brillo fino donde dobla la tapa.
-    edge = _edge_color(cover)
-    band = Image.new("L", face.size, 0)
-    band.paste(_gradient((round(front_w * 0.09), front_h), 150, 0), (0, 0))
-    face = Image.alpha_composite(
-        face, Image.merge("RGBA", (*Image.new("RGB", face.size, _shade(edge, 0.35)).split(), band))
-    )
-    hinge = Image.new("RGBA", face.size, (0, 0, 0, 0))
-    ImageDraw.Draw(hinge).rectangle(
-        (round(front_w * 0.085), 0, round(front_w * 0.095), front_h), fill=(255, 255, 255, 70)
-    )
-    face = Image.alpha_composite(face, hinge)
-    # Brillo suave en diagonal.
-    gloss = Image.new("RGBA", face.size, (255, 255, 255, 0))
-    gloss.putalpha(_gradient(face.size, 70, 0).point(lambda v: min(v, 55)))
-    face = Image.alpha_composite(face, gloss)
-
-    tl = (x0, y0)
-    tr = (x0 + front_w, y0 + drop)
-    br = (x0 + front_w, y0 + front_h - drop)
-    bl = (x0, y0 + front_h)
-    body = Image.new("RGBA", canvas_size, (0, 0, 0, 0))
-    if spine:
-        flat = _spine_face(spine, (round(front_w * 0.15), front_h))
-        back = round(drop * 0.9)  # el borde de atrás del lomo, más lejos: un poco más corto
-        quad = [(x0 - spine_w, y0 + back), tl, bl, (x0 - spine_w, y0 + front_h - back)]
-        body = Image.alpha_composite(body, _warp(flat, quad, canvas_size))
-        depth = round(depth * 0.25)  # desde la izquierda casi no se ven las hojas
-
-    # Hojas (cara derecha): parallelogram con líneas finas, detrás de la portada.
-    pages = Image.new("RGBA", canvas_size, (0, 0, 0, 0))
-    pd = ImageDraw.Draw(pages)
-    quad = [tr, (tr[0] + depth, tr[1] + drop * 0.35), (br[0] + depth, br[1] - drop * 0.35), br]
-    pd.polygon(quad, fill=(246, 243, 236, 255))
-    for i in range(1, 9):
-        t = i / 9
-        a = (tr[0] + depth * t, tr[1] + (drop * 0.35) * t)
-        b = (br[0] + depth * t, br[1] - (drop * 0.35) * t)
-        pd.line([a, b], fill=(214, 209, 198, 255), width=SS)
-    pd.polygon(quad, outline=(190, 184, 172, 255))
-    # Tapa trasera asomando por abajo.
-    pd.polygon(
+    groove_x = round(front_w * 0.035)
+    light = Image.new("RGBA", face.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(light)
+    ld.rectangle((0, 0, groove_x, front_h), fill=(0, 0, 0, 46))
+    ld.rectangle((groove_x, 0, groove_x + 3 * SS, front_h), fill=(0, 0, 0, 70))
+    ld.rectangle((groove_x + 3 * SS, 0, groove_x + 6 * SS, front_h), fill=(255, 255, 255, 60))
+    face = Image.alpha_composite(face, light)
+    far_side = Image.new("RGBA", face.size, (0, 0, 0, 0))
+    far_side.putalpha(_gradient(face.size, 0, 46))  # lo que se aleja recibe menos luz
+    face = Image.alpha_composite(face, far_side)
+    # Brillo de laminado: una franja diagonal muy suave.
+    gloss = Image.new("L", face.size, 0)
+    gd = ImageDraw.Draw(gloss)
+    gd.polygon(
         [
-            bl,
-            br,
-            (br[0] + depth, br[1] - drop * 0.35 + SS * 3),
-            (bl[0] + depth * 0.2, bl[1] + SS * 3),
+            (round(front_w * 0.18), 0),
+            (round(front_w * 0.42), 0),
+            (round(front_w * 0.02), front_h),
+            (-round(front_w * 0.22), front_h),
         ],
-        fill=_shade(edge, 0.5) + (255,),
+        fill=34,
     )
-    body = Image.alpha_composite(body, pages)
-    body = Image.alpha_composite(body, _warp(face, [tl, tr, br, bl], canvas_size))
-    # Borde fino de luz arriba y a la izquierda: da volumen a la tapa.
-    rim = Image.new("RGBA", canvas_size, (0, 0, 0, 0))
+    gloss = gloss.filter(ImageFilter.GaussianBlur(front_w // 14))
+    shine = Image.new("RGBA", face.size, (255, 255, 255, 0))
+    shine.putalpha(gloss)
+    face = Image.alpha_composite(face, shine)
+
+    tl, tr = (x0, y0 + near), (x0 + front_w, y0 + far)
+    br, bl = (x0 + front_w, y0 + front_h - far), (x0, y0 + front_h - near)
+    body = Image.new("RGBA", size, (0, 0, 0, 0))
+    # Canto de la tapa trasera y de las hojas: asoma apenas por la derecha y por abajo.
+    edge = ImageDraw.Draw(body)
+    lip = round(front_w * 0.008)
+    edge.polygon(
+        [tr, (tr[0] + lip, tr[1] + lip), (br[0] + lip, br[1] + lip // 2), br],
+        fill=(236, 232, 222, 255),
+    )
+    # Lomo.
+    flat = (
+        _spine_face(spine, (round(front_w * 0.15), front_h))
+        if spine
+        else _plain_spine(cover, (round(front_w * 0.15), front_h))
+    )
+    sq = [(x_spine, y0 + back), tl, bl, (x_spine, y0 + front_h - back)]
+    body = Image.alpha_composite(body, _warp(flat, sq, size))
+    # El lomo, más de costado a la luz, un poco más oscuro.
+    dim = Image.new("RGBA", size, (0, 0, 0, 0))
+    ImageDraw.Draw(dim).polygon(sq, fill=(0, 0, 0, 40))
+    body = Image.alpha_composite(body, dim)
+    body = Image.alpha_composite(body, _warp(face, [tl, tr, br, bl], size))
+    # Filos: luz arriba, sombra fina en el borde lejano.
+    rim = Image.new("RGBA", size, (0, 0, 0, 0))
     rd = ImageDraw.Draw(rim)
-    rd.line([tl, tr], fill=(255, 255, 255, 90), width=SS * 2)
-    rd.line([tr, br], fill=(0, 0, 0, 50), width=SS * 2)
+    rd.line([tl, tr], fill=(255, 255, 255, 80), width=SS * 2)
+    rd.line([(x_spine, y0 + back), tl], fill=(255, 255, 255, 60), width=SS * 2)
+    rd.line([tr, br], fill=(0, 0, 0, 60), width=SS * 2)
     body = Image.alpha_composite(body, rim)
 
-    shadow = _shadow(body, blur=26 * SS, opacity=0.5, offset=(20 * SS, 34 * SS))
-    floor = Image.new("RGBA", canvas_size, (0, 0, 0, 0))
-    ImageDraw.Draw(floor).ellipse(
-        (
-            x0 + 20 * SS,
-            y0 + front_h - 4 * SS,
-            x0 + front_w + depth + 10 * SS,
-            y0 + front_h + 38 * SS,
-        ),
-        fill=(0, 0, 0, 120),
+    # Sombras: una de contacto, corta y oscura, y otra larga y suave hacia la derecha.
+    floor = Image.new("RGBA", size, (0, 0, 0, 0))
+    fd = ImageDraw.Draw(floor)
+    base_y = y0 + front_h
+    fd.polygon(
+        [
+            (x_spine + 4 * SS, base_y - back - 3 * SS),
+            (x0, base_y - near - 3 * SS),
+            (x0 + front_w, base_y - far - 3 * SS),
+            (x0 + front_w, base_y - far + 4 * SS),
+            (x0, base_y - near + 6 * SS),
+            (x_spine + 4 * SS, base_y - back + 4 * SS),
+        ],
+        fill=(0, 0, 0, 170),
     )
-    floor = floor.filter(ImageFilter.GaussianBlur(14 * SS))
-    return _trim(_down(Image.alpha_composite(Image.alpha_composite(floor, shadow), body)))
+    contact = floor.filter(ImageFilter.GaussianBlur(5 * SS))
+    cast = Image.new("RGBA", size, (0, 0, 0, 0))
+    ImageDraw.Draw(cast).polygon(
+        [
+            (x_spine + 30 * SS, base_y - 30 * SS),
+            (x0 + front_w, base_y - far - 30 * SS),
+            (x0 + front_w + 70 * SS, base_y + 22 * SS),
+            (x_spine + 70 * SS, base_y + 34 * SS),
+        ],
+        fill=(0, 0, 0, 70),
+    )
+    cast = cast.filter(ImageFilter.GaussianBlur(30 * SS))
+    out = Image.alpha_composite(Image.alpha_composite(cast, contact), body)
+    return _trim(_down(out))
 
 
-# ───────────────────────────── tablet ─────────────────────────────
+# ───────────────────────────── tablet y celular ─────────────────────────────
+
+
+def _screen(cover: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Lo que muestra la pantalla: si la portada calza, la llena; si no (el celular), se ve como en
+    un lector: la portada entera al centro, con sombra, sobre su propia imagen difuminada."""
+    w, h = size
+    if abs(w / h - cover.width / cover.height) < 0.12:
+        return _cover_fit(cover, size, top=True)
+    tone = cover.convert("RGB").resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+    top, bottom = _shade(tone, 0.55), _shade(tone, 0.3)  # type: ignore[arg-type]
+    backdrop = Image.new("RGBA", size, top + (255,))
+    backdrop.alpha_composite(
+        Image.merge(
+            "RGBA",
+            (*Image.new("RGB", size, bottom).split(), _gradient(size, 0, 255, vertical=True)),
+        )
+    )
+    cw = round(w * 0.84)
+    ch = round(cw * cover.height / cover.width)
+    if ch > h * 0.8:
+        ch = round(h * 0.8)
+        cw = round(ch * cover.width / cover.height)
+    page = cover.resize((cw, ch), Image.Resampling.LANCZOS)
+    x, y = (w - cw) // 2, round((h - ch) * 0.46)
+    holder = Image.new("RGBA", size, (0, 0, 0, 0))
+    holder.alpha_composite(page, (x, y))
+    shadow = _shadow(holder, blur=max(4, w // 40), opacity=0.55, offset=(0, max(2, w // 70)))
+    return Image.alpha_composite(Image.alpha_composite(backdrop, shadow), holder)
 
 
 def _device(
@@ -292,102 +349,142 @@ def _device(
     bezel: int,
     radius: int,
     *,
-    island: Literal["none", "camera", "pill"] = "none",
-    body_color: tuple[int, int, int] = (22, 24, 30),
+    island: Literal["camera", "pill"],
+    buttons: list[tuple[str, float, float]],
+    turn: float,
 ) -> Image.Image:
-    """Marco con pantalla: la portada ocupa la pantalla, con reflejo y sombra."""
+    """Dispositivo moderno: marco de aluminio con canto visible, botones, vidrio con reflejo y un
+    leve giro en perspectiva (`turn`: cuánto se acorta el borde derecho, 0–0,1)."""
     sw, sh = screen
     W, H = sw + 2 * bezel, sh + 2 * bezel
-    pad = 70 * SS
-    canvas = Image.new("RGBA", (W + 2 * pad, H + 2 * pad), (0, 0, 0, 0))
-    body = Image.new("RGBA", (W, H), body_color + (255,))
-    body.putalpha(_round_mask((W, H), radius))
-    # Reborde metálico fino.
-    edge = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(edge).rounded_rectangle(
-        (0, 0, W - 1, H - 1), radius, outline=(120, 124, 135, 255), width=SS * 2
+    rim = max(3 * SS, bezel // 6)
+    pad = 40 * SS
+    flat = Image.new("RGBA", (W + 2 * pad, H + 2 * pad), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(flat)
+    metal = (176, 180, 188, 255)
+    # Botones (asoman por los costados del marco).
+    bw = max(3 * SS, rim)
+    for side, start, length in buttons:
+        y1, y2 = pad + round(H * start), pad + round(H * (start + length))
+        x = pad - bw if side == "left" else pad + W - 2
+        fd.rounded_rectangle((x, y1, x + bw + 2, y2), bw // 2, fill=(140, 144, 152, 255))
+    # Marco: aluminio con degradado y, dentro, el vidrio negro.
+    frame = Image.new("RGBA", (W, H), metal)
+    frame = Image.alpha_composite(
+        frame,
+        Image.merge(
+            "RGBA", (*Image.new("RGB", (W, H), (60, 63, 70)).split(), _gradient((W, H), 0, 120))
+        ),
     )
-    body = Image.alpha_composite(body, edge)
-
-    # Pantalla: la portada a lo ancho, anclada arriba; lo que sobra se rellena con su color.
-    shot = (
-        _cover_fit(cover, (sw, sh), top=True)
-        if abs(sw / sh - cover.width / cover.height) < 0.12
-        else _screen_fill(cover, (sw, sh))
-    )
-    screen_mask = _round_mask((sw, sh), max(2, radius - bezel))
-    body.paste(shot, (bezel, bezel), screen_mask)
-    # Reflejo suave arriba de la pantalla: se compone con su propio alfa, recortado a la pantalla.
-    glare = Image.new("RGBA", (sw, sh), (255, 255, 255, 0))
-    fade = _gradient((sw, sh), 60, 0, vertical=True).point(lambda v: min(v, 38))
-    glare.putalpha(ImageChops.multiply(fade, screen_mask))
-    body.alpha_composite(glare, (bezel, bezel))
-
-    draw = ImageDraw.Draw(body)
+    frame.putalpha(_round_mask((W, H), radius))
+    glass = Image.new("RGBA", (W - 2 * rim, H - 2 * rim), (10, 11, 14, 255))
+    glass.putalpha(_round_mask(glass.size, max(2, radius - rim)))
+    frame.alpha_composite(glass, (rim, rim))
+    shot = _screen(cover, (sw, sh))
+    mask = _round_mask((sw, sh), max(2, radius - bezel))
+    frame.paste(shot, (bezel, bezel), mask)
+    fdraw = ImageDraw.Draw(frame)
     if island == "camera":
-        r = max(3, bezel // 5)
-        draw.ellipse(
-            (W // 2 - r, bezel // 2 - r, W // 2 + r, bezel // 2 + r), fill=(48, 52, 62, 255)
+        r = max(3, (bezel - rim) // 5)
+        cy = rim + (bezel - rim) // 2
+        fdraw.ellipse((W // 2 - r, cy - r, W // 2 + r, cy + r), fill=(38, 42, 52, 255))
+    else:
+        pw, ph = round(sw * 0.28), round(sw * 0.075)
+        top = bezel + round(sw * 0.03)
+        fdraw.rounded_rectangle(
+            (W // 2 - pw // 2, top, W // 2 + pw // 2, top + ph), ph // 2, fill=(0, 0, 0, 255)
         )
-    elif island == "pill":
-        pw, ph = round(sw * 0.3), round(bezel * 0.78)
-        draw.rounded_rectangle(
-            (W // 2 - pw // 2, bezel + ph // 2, W // 2 + pw // 2, bezel + ph // 2 + ph),
-            ph // 2,
-            fill=(8, 9, 12, 255),
-        )
+    # Reflejo del vidrio: una diagonal clara muy suave sobre la pantalla.
+    glare = Image.new("L", (sw, sh), 0)
+    ImageDraw.Draw(glare).polygon([(0, 0), (round(sw * 0.62), 0), (0, round(sh * 0.48))], fill=30)
+    glare = ImageChops.multiply(glare.filter(ImageFilter.GaussianBlur(sw // 20)), mask)
+    sheen = Image.new("RGBA", (sw, sh), (255, 255, 255, 0))
+    sheen.putalpha(glare)
+    frame.alpha_composite(sheen, (bezel, bezel))
+    flat.alpha_composite(frame, (pad, pad))
 
-    canvas.alpha_composite(body, (pad, pad))
-    shadow = _shadow(canvas, blur=30 * SS, opacity=0.45, offset=(14 * SS, 30 * SS))
-    return _trim(_down(Image.alpha_composite(shadow, canvas)))
-
-
-def _screen_fill(cover: Image.Image, size: tuple[int, int]) -> Image.Image:
-    """Pantalla más alta que la portada (celular): portada a lo ancho arriba y, debajo, su color."""
-    w, h = size
-    scaled = cover.resize((w, round(cover.height * w / cover.width)), Image.Resampling.LANCZOS)
-    base = (
-        scaled.convert("RGB")
-        .crop((0, scaled.height - 4, w, scaled.height))
-        .resize((1, 1))
-        .getpixel((0, 0))
+    # Giro: el borde derecho se aleja; el canto izquierdo del marco queda a la vista.
+    fw, fh = flat.size
+    shrink = round(fh * turn)
+    squeeze = round(fw * turn * 0.9)
+    thick = round(W * 0.018)
+    out_size = (fw + thick + 2 * pad, fh + 2 * pad)
+    ox, oy = pad + thick, pad
+    quad = [
+        (ox, oy),
+        (ox + fw - squeeze, oy + shrink),
+        (ox + fw - squeeze, oy + fh - shrink),
+        (ox, oy + fh),
+    ]
+    turned = _warp(flat, quad, out_size)
+    side = Image.new("RGBA", out_size, (0, 0, 0, 0))
+    alpha = turned.getchannel("A")
+    for i in range(1, thick + 1):
+        side.paste((112, 116, 124, 255), (-i, 0), ImageChops.offset(alpha, 0, 0))
+    side.putalpha(ImageChops.offset(alpha, -thick, 0))
+    side = Image.alpha_composite(
+        Image.new("RGBA", out_size, (0, 0, 0, 0)),
+        Image.merge(
+            "RGBA", (*Image.new("RGB", out_size, (96, 100, 108)).split(), side.getchannel("A"))
+        ),
     )
-    canvas = Image.new("RGBA", size, base + (255,))
-    canvas.alpha_composite(scaled, (0, min(round(h * 0.07), max(0, h - scaled.height))))
-    return canvas
+    body = Image.alpha_composite(side, turned)
+    shadow = _shadow(body, blur=28 * SS, opacity=0.42, offset=(18 * SS, 30 * SS))
+    contact = _shadow(body, blur=6 * SS, opacity=0.35, offset=(4 * SS, 6 * SS))
+    return _trim(_down(Image.alpha_composite(Image.alpha_composite(shadow, contact), body)))
 
 
 def _tablet(cover: Image.Image) -> Image.Image:
     screen = (640 * SS, round(640 * SS * 1.34))
-    return _device(cover, screen, bezel=34 * SS, radius=44 * SS, island="camera")
+    return _device(
+        cover,
+        screen,
+        bezel=30 * SS,
+        radius=46 * SS,
+        island="camera",
+        buttons=[("right", 0.08, 0.06), ("right", 0.15, 0.06)],
+        turn=0.035,
+    )
 
 
 def _phone(cover: Image.Image) -> Image.Image:
-    screen = (430 * SS, round(430 * SS * 2.05))
-    return _device(cover, screen, bezel=22 * SS, radius=70 * SS, island="pill")
+    screen = (430 * SS, round(430 * SS * 2.1))
+    return _device(
+        cover,
+        screen,
+        bezel=16 * SS,
+        radius=78 * SS,
+        island="pill",
+        buttons=[("left", 0.2, 0.07), ("left", 0.3, 0.07), ("right", 0.24, 0.11)],
+        turn=0.04,
+    )
 
 
 # ───────────────────────────── pack ─────────────────────────────
 
 
+def _scaled(image: Image.Image, factor: float) -> Image.Image:
+    return image.resize(
+        (round(image.width * factor), round(image.height * factor)), Image.Resampling.LANCZOS
+    )
+
+
 def _bundle(cover: Image.Image, spine: Spine | None = None) -> Image.Image:
-    """Libro al frente con la tablet detrás a la derecha y el celular delante: el «pack digital»."""
-    book, tablet, phone = _book(cover, 700, spine), _tablet(cover), _phone(cover)
-    tablet = tablet.resize(
-        (round(tablet.width * 0.78), round(tablet.height * 0.78)), Image.Resampling.LANCZOS
-    )
-    phone = phone.resize(
-        (round(phone.width * 0.5), round(phone.height * 0.5)), Image.Resampling.LANCZOS
-    )
-    book = book.resize(
-        (round(book.width * 0.95), round(book.height * 0.95)), Image.Resampling.LANCZOS
-    )
-    W = book.width + tablet.width // 2 + phone.width // 3
-    H = max(book.height, tablet.height) + 20
+    """El «pack digital» con profundidad: la tablet detrás a la derecha, el libro al frente a la
+    izquierda y el celular delante de los dos, todos apoyados en el mismo piso."""
+    book = _scaled(_book(cover, 700, spine), 1.0)
+    tablet = _scaled(_tablet(cover), 0.84)
+    phone = _scaled(_phone(cover), 0.5)
+    W = round(book.width * 0.62 + tablet.width + phone.width * 0.1)
+    floor = max(book.height, tablet.height + round(book.height * 0.04))
+    H = floor + 10
     canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    canvas.alpha_composite(tablet, (W - tablet.width, 0))
-    canvas.alpha_composite(book, (0, H - book.height))
-    canvas.alpha_composite(phone, (round(book.width * 0.78), H - phone.height))
+    canvas.alpha_composite(
+        tablet, (W - tablet.width, floor - tablet.height - round(book.height * 0.05))
+    )
+    canvas.alpha_composite(book, (0, floor - book.height))
+    px = round(book.width * 0.58)
+    canvas.alpha_composite(phone, (px, floor - phone.height + round(phone.height * 0.02)))
     return _trim(canvas, PAD // 2)
 
 
