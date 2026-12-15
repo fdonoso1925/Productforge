@@ -27,6 +27,7 @@ import { createClient } from "@/lib/supabase/client";
 import { AdsDrive } from "./ads-drive";
 import { ImagePackPanel } from "./image-pack";
 import { MetaPanel } from "./meta-panel";
+import { SiteLink } from "@/components/campaigns/site-link";
 import { CreativeEditor } from "./creative-editor";
 import { CreativePreview } from "./creative-preview";
 import { ImportPanel } from "./import-panel";
@@ -230,6 +231,7 @@ export function BatchView({ batchId }: { batchId: string }) {
               <StatusBadge status={batch.status}>{tst(batch.status)}</StatusBadge>
               <Badge variant="neutral">{tm(batch.market)}</Badge>
               <span className="text-xs text-muted-foreground">{batch.niche}</span>
+              {batch.meta?.link_url && <SiteLink url={batch.meta.link_url} title={td("site")} />}
             </>
           }
           title={batch.brief.product_name}

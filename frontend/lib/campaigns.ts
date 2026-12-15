@@ -25,6 +25,8 @@ export type Campaign = {
   created_time: string | null;
   budget: { kind: "daily" | "lifetime"; amount: number } | null;
   from_app: boolean;
+  /** Sitios web a los que apuntan sus anuncios (sin repetir). */
+  destinations?: string[];
   metrics: CampaignMetrics;
 };
 
@@ -38,7 +40,7 @@ export type CampaignList = {
 export type CampaignDetail = {
   id: string;
   daily: ({ day: string } & CampaignMetrics)[];
-  ads: { id: string; name: string; adset: string; metrics: CampaignMetrics }[];
+  ads: { id: string; name: string; adset: string; url?: string | null; metrics: CampaignMetrics }[];
 };
 
 export const CAMPAIGN_PRESETS = ["last_7d", "last_30d", "last_90d", "maximum", "custom"] as const;
@@ -81,4 +83,18 @@ export function statusTone(status: string): "default" | "secondary" | "destructi
 
 export function known<T extends string>(list: readonly T[], value: string | null): value is T {
   return value !== null && (list as readonly string[]).includes(value);
+}
+
+/** El sitio web de un anuncio, para mostrarlo corto: dominio sin «www.» y ruta sin la barra final
+ *  ni los parámetros de seguimiento (`?utm_…`). Nulo si no es un enlace http(s) válido. */
+export function siteLabel(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const path = u.pathname.replace(/\/+$/, "");
+    return `${u.hostname.replace(/^www\./, "")}${path}`;
+  } catch {
+    return null;
+  }
 }

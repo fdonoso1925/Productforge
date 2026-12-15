@@ -111,6 +111,8 @@ class ReportMeta:
     def __init__(self, error: MetaError | None = None) -> None:
         self.error = error
         self.calls: list[dict] = []
+        self.destination_calls: list[str | None] = []
+        self.sites_error: Exception | None = None
 
     def configured(self) -> bool:
         return True
@@ -122,6 +124,16 @@ class ReportMeta:
 
     async def campaigns(self) -> list[dict]:
         return [{"id": "11", "name": "Ventas", "effective_status": "PAUSED"}]
+
+    async def ad_destinations(self, campaign_id=None) -> list[dict]:
+        self.destination_calls.append(campaign_id)
+        if self.sites_error:
+            raise self.sites_error
+        link = {"object_story_spec": {"link_data": {"link": "https://pay.hotmart.com/X1"}}}
+        return [
+            {"id": "a1", "campaign_id": "11", "creative": link},
+            {"id": "a2", "campaign_id": "11", "creative": link},  # el mismo sitio: una vez
+        ]
 
     async def report(self, **kwargs) -> list[dict]:
         self.calls.append(kwargs)
@@ -171,3 +183,48 @@ def test_campaigns_need_meta_valid_periods_and_a_session() -> None:
     assert response.status_code == 502 and "token vencido" in response.json()["detail"]
     w.client.headers.pop("Authorization")
     assert w.client.get("/ads/meta/campaigns").status_code in (401, 403)
+
+
+def test_campaigns_and_ads_show_the_website_they_point_to() -> None:
+    meta = ReportMeta()
+    w = AdsWorld(meta=meta)
+    data = w.client.get("/ads/meta/campaigns?preset=last_90d").json()
+    assert data["campaigns"][0]["destinations"] == ["https://pay.hotmart.com/X1"]
+    detail = w.client.get("/ads/meta/campaigns/11?preset=maximum").json()
+    assert detail["ads"][0]["url"] == "https://pay.hotmart.com/X1"
+    assert meta.destination_calls == [None, "11"]  # el detalle filtra por su campaña
+
+
+def test_without_the_websites_the_report_still_works() -> None:
+    meta = ReportMeta()
+    meta.sites_error = MetaError("sin permiso", code=200)
+    w = AdsWorld(meta=meta)
+    data = w.client.get("/ads/meta/campaigns?preset=last_90d").json()
+    assert data["campaigns"][0]["destinations"] == [] and data["totals"]["clicks"] == 20
+
+
+@pytest.mark.parametrize(
+    ("creative", "url"),
+    [
+        ({"object_story_spec": {"link_data": {"link": "https://a.com/x"}}}, "https://a.com/x"),
+        (
+            {
+                "object_story_spec": {
+                    "video_data": {"call_to_action": {"value": {"link": "https://v.com"}}}
+                }
+            },
+            "https://v.com",
+        ),
+        (
+            {"asset_feed_spec": {"link_urls": [{"website_url": "https://feed.com"}]}},
+            "https://feed.com",
+        ),
+        ({"object_story_spec": {"template_data": {"link": "https://dpa.com"}}}, "https://dpa.com"),
+        ({"object_url": "https://obj.com"}, "https://obj.com"),
+        ({"object_story_spec": {"link_data": {"link": "javascript:alert(1)"}}}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_creative_url_reads_every_kind_of_creative(creative, url) -> None:
+    assert reports.creative_url(creative) == url

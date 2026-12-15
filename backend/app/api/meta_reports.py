@@ -6,6 +6,7 @@ solo `GET` a la Graph API. Una caché corta por usuario y período evita gastar 
 velocidad de Meta al ir y volver entre pantallas.
 """
 
+import logging
 import time
 from datetime import UTC, date, datetime
 from typing import Annotated, Any
@@ -21,6 +22,7 @@ from app.integrations.credentials import resolve_meta
 from app.security import work_rate_limit
 
 router = APIRouter(prefix="/ads/meta")
+logger = logging.getLogger("productforge.meta")
 User = Annotated[CurrentUser, Depends(get_current_user)]
 
 CACHE_SECONDS = 300.0
@@ -57,6 +59,16 @@ def _meta_failure(exc: MetaError) -> HTTPException:
     return HTTPException(status.HTTP_502_BAD_GATEWAY, f"Meta respondió: {exc}")
 
 
+async def _sites(meta, campaign_id: str | None = None):
+    """A qué sitio web apunta cada anuncio. Accesorio: si Meta no lo entrega (permisos, límite
+    de velocidad), el informe sale igual, sin los sitios."""
+    try:
+        return reports.destinations(await meta.ad_destinations(campaign_id))
+    except Exception:  # noqa: BLE001 — accesorio: nunca tumba el informe
+        logger.warning("no se pudieron leer los sitios web de los anuncios")
+        return {}, {}
+
+
 @router.get("/campaigns", dependencies=[Depends(work_rate_limit)])
 async def list_campaigns(
     user: User,
@@ -78,9 +90,10 @@ async def list_campaigns(
         rows = await meta.report(level="campaign", period=period)
     except MetaError as exc:
         raise _meta_failure(exc) from exc
+    by_campaign, _ = await _sites(meta)
     batches = await services.ad_batches.list_for_user(user.id, limit=500)
     from_app = {cid for b in batches for cid in campaign_ids(b.get("meta") or {})}
-    report = reports.campaign_report(campaigns, rows, account.currency, from_app)
+    report = reports.campaign_report(campaigns, rows, account.currency, from_app, by_campaign)
     return _remember(
         str(user.id),
         key,
@@ -117,6 +130,7 @@ async def campaign_detail(
         ads = await meta.report(level="ad", period=period, campaign_id=campaign_id)
     except MetaError as exc:
         raise _meta_failure(exc) from exc
+    _, by_ad = await _sites(meta, campaign_id)
     return _remember(
         str(user.id),
         key,
@@ -124,6 +138,6 @@ async def campaign_detail(
             "id": campaign_id,
             "period": period,
             "daily": reports.daily_series(daily),
-            "ads": reports.ad_rows(ads),
+            "ads": reports.ad_rows(ads, by_ad),
         },
     )

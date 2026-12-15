@@ -13,8 +13,9 @@ import type { BatchRow } from "@/lib/ads";
 import { normalizeSearch } from "@/lib/ads";
 import { createClient } from "@/lib/supabase/client";
 import { buttonVariants } from "@/components/ui/button";
+import { SiteLink } from "@/components/campaigns/site-link";
 
-type Row = Pick<BatchRow, "id" | "niche" | "market" | "status" | "brief" | "ratios" | "picks" | "created_at">;
+type Row = Pick<BatchRow, "id" | "niche" | "market" | "status" | "brief" | "ratios" | "picks" | "created_at" | "meta">;
 
 export function AdsList() {
   const t = useTranslations("ads");
@@ -31,7 +32,7 @@ export function AdsList() {
     // Lectura directa con RLS: solo se ven los lotes propios.
     void createClient()
       .from("ad_batches")
-      .select("id, niche, market, status, brief, ratios, picks, created_at")
+      .select("id, niche, market, status, brief, ratios, picks, created_at, meta")
       .order("created_at", { ascending: false })
       .limit(100)
       .then(({ data, error: failure }) => {
@@ -148,6 +149,7 @@ export function AdsList() {
                 <span className="text-xs text-muted-foreground">
                   {t("list.drafts", { count: b.picks.reduce((n, p) => n + p.count, 0) })} · {b.ratios.length} {t("list.formats")}
                 </span>
+                {b.meta?.link_url && <SiteLink url={b.meta.link_url} title={t("list.site")} asLink={false} />}
               </span>
             </Link>
           </li>

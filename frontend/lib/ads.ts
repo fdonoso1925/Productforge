@@ -116,7 +116,7 @@ export type BatchRow = {
   ratios: Ratio[];
   status: BatchStatus;
   drive: BatchDrive;
-  meta?: { status?: string; statuses?: Record<string, string>; synced_at?: string } | null;
+  meta?: { status?: string; statuses?: Record<string, string>; synced_at?: string; link_url?: string | null } | null;
   parent_batch_id?: string | null;
   created_at: string;
 };
