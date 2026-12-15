@@ -10,6 +10,7 @@ from PIL import Image
 
 from app.ads.render import product_mockup
 from app.config import Settings
+from app.generators.bump_preview import page_sheets
 from app.generators.mockups import cached_mockup
 from app.templates_engine.model import load_template
 from app.video import rules as video_rules
@@ -21,8 +22,10 @@ from app.video.engine import (
     SCENES,
     SIZES,
     WIPE,
+    Look,
     background,
     build_scenes,
+    choose_look,
     frame_at,
     render_frames,
     timeline,
@@ -136,7 +139,12 @@ def test_an_unavailable_angle_is_refused_before_calling_the_ai() -> None:
 # ───────────────────────────── motor ─────────────────────────────
 
 
-def scenes(ratio="9x16", cover=True):
+def pages(n: int = 3) -> list[Image.Image]:
+    shades = ["#FFFFFF", "#F3F6FF", "#FFF6EC"]
+    return page_sheets([Image.new("RGB", (800, 1131), shades[i % 3]) for i in range(n)])
+
+
+def scenes(ratio="9x16", cover=True, sheets=None, look=None):
     cover_png = product_mockup(BOLD, "es-LATAM", "Bandeja Única", "Un método") if cover else None
     book = bundle = None
     if cover_png:
@@ -150,6 +158,8 @@ def scenes(ratio="9x16", cover=True):
         ratio=ratio,
         mockup_book=book,
         mockup_bundle=bundle,
+        sheets=sheets,
+        look=look,
     )
 
 
@@ -166,8 +176,9 @@ def test_the_hook_is_complete_before_two_seconds() -> None:
 
 
 @pytest.mark.parametrize("ratio", ["9x16", "4x5"])
-def test_everything_visible_stays_inside_the_safe_zone(ratio: str) -> None:
-    lay, built = scenes(ratio)
+@pytest.mark.parametrize("look", [Look(), Look("soft", "underline", "side")])
+def test_everything_visible_stays_inside_the_safe_zone(ratio: str, look: Look) -> None:
+    lay, built = scenes(ratio, sheets=pages(), look=look)
     W, H = SIZES[ratio]
     top, bottom = round(H * SAFE[ratio][0]), round(H * (1 - SAFE[ratio][1]))
     for scene in built:
@@ -359,3 +370,78 @@ def test_the_product_breathes_without_growing_out_of_the_safe_zone() -> None:
     a = frame_at(lay, sol, el.start + 0.6, base, [], 0)
     b = frame_at(lay, sol, el.start + 1.6, base, [], 0)
     assert a.tobytes() != b.tobytes()  # se mueve
+
+
+def test_the_hook_lines_enter_word_by_word_in_their_place() -> None:
+    _, built = scenes()
+    hook = built[0]
+    # Línea 0 («¿Pedidos perdidos») y 2 («y correos?») van por palabra; la 1 es la destacada.
+    words = [el for el in hook.elements if el.anim == "up"]
+    assert len(words) == 4
+    first_line = sorted(words[:2], key=lambda el: el.start)
+    assert first_line[0].start < first_line[1].start  # una después de la otra
+    assert first_line[0].cx < first_line[1].cx  # en orden de lectura
+    assert first_line[0].cy == first_line[1].cy  # en la misma línea
+    assert sum(1 for el in words if el.sound) == 2  # un solo sonido por línea
+    assert all(el.start + 0.42 <= 2.0 for el in hook.elements)
+
+
+def test_a_long_hook_line_still_finishes_before_two_seconds() -> None:
+    long = script(hook_lines=["Pedidos", "perdidos", "en chats correos notas y llamadas"])
+    _, built = build_scenes(
+        long,
+        product_name="X",
+        pal=palette_from(BOLD),
+        fonts=fonts_from(BOLD, TEMPLATES),
+    )
+    assert all(el.start + 0.42 <= 2.0 for el in built[0].elements)
+
+
+def test_the_real_pages_fan_out_from_behind_the_book() -> None:
+    lay, built = scenes(sheets=pages())
+    sol = built[2]
+    fan = [el for el in sol.elements if el.anim == "fan"]
+    book = next(el for el in sol.elements if el.float_)
+    assert len(fan) == 2
+    assert sol.elements.index(fan[-1]) < sol.elements.index(book)  # detrás del libro
+    assert fan[0].cx < book.cx < fan[1].cx  # una a cada lado
+    assert all(el.from_x == book.cx for el in fan)  # salen del libro
+    assert all(el.start > book.start for el in fan)
+    base, _ = background(lay, palette_from(BOLD), "s")
+    early = frame_at(lay, sol, fan[0].start + 0.05, base, [], 0)
+    late = frame_at(lay, sol, fan[1].start + 0.8, base, [], 0)
+    assert early.tobytes() != late.tobytes()
+
+
+def test_without_pages_the_solution_shows_only_the_book() -> None:
+    _, built = scenes()
+    assert not [el for el in built[2].elements if el.anim == "fan"]
+
+
+def test_each_video_gets_its_own_look_and_keeps_it() -> None:
+    seeds = [str(uuid4()) for _ in range(60)]
+    assert len({choose_look(s) for s in seeds}) >= 6
+    assert all(choose_look(s) == choose_look(s) for s in seeds)
+
+
+def test_the_underline_look_keeps_the_key_phrase_readable_on_the_background() -> None:
+    _, built = scenes(look=Look(highlight="underline"))
+    hook = built[0]
+    bars = [el for el in hook.elements if el.anim == "reveal"]
+    assert len(bars) == 1 and bars[0].sprite.height == 16  # barra de acento bajo la frase
+    phrase = next(el for el in hook.elements if el.anim == "pop" and el.cy < bars[0].cy)
+    assert bars[0].cy > phrase.cy + phrase.sprite.height / 2 - 1
+
+
+def test_the_side_wipe_crosses_from_the_left() -> None:
+    seed = next(str(i) for i in range(500) if choose_look(str(i)).wipe == "side")
+    lay, built = scenes()
+    pal = palette_from(BOLD)
+    base, shapes = background(lay, pal, seed)
+    scene = built[0]
+    half = frame_at(
+        lay, scene, scene.dur - WIPE / 3, base, shapes, 0,
+        wipe_color=pal.accent, wipe_out=True, wipe_side=True,
+    ).convert("RGB")  # fmt: skip
+    accent = Image.new("RGB", (1, 1), pal.accent).getpixel((0, 0))
+    assert half.getpixel((10, lay.H // 2)) == accent  # cubre desde la izquierda

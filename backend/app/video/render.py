@@ -23,6 +23,7 @@ from app.video.engine import (
     FPS,
     background,
     build_scenes,
+    choose_look,
     frame_at,
     render_frames,
     timeline,
@@ -71,6 +72,8 @@ def _scenes(
     spine: Spine | None = None,
     pages: Image.Image | None = None,
     photo: Image.Image | None = None,
+    sheets: list[Image.Image] | None = None,
+    seed: str = "video",
 ):
     pal = palette_from(template)
     fonts = fonts_from(template, templates_dir)
@@ -95,6 +98,8 @@ def _scenes(
         mockup_book=book,
         mockup_bundle=bundle,
         photo=photo,
+        sheets=sheets,
+        look=choose_look(seed),
     )
     return pal, lay, scenes
 
@@ -111,12 +116,14 @@ def preview_frames(
     spine: Spine | None = None,
     pages: Image.Image | None = None,
     photo: Image.Image | None = None,
+    sheets: list[Image.Image] | None = None,
 ) -> list[Image.Image]:
     """Un cuadro por escena con todo ya en pantalla (t = dur − 0,4): para revisar a ojo que no
     haya textos cortados, glifos faltantes ni sombras recortadas antes del render completo."""
     pal, lay, scenes = _scenes(
-        script, product_name, template, templates_dir, ratio, cover_png, spine, pages, photo
-    )
+        script, product_name, template, templates_dir, ratio, cover_png, spine, pages, photo,
+        sheets, seed,
+    )  # fmt: skip
     base, shapes = background(lay, pal, seed)
     out, offset = [], 0.0
     for scene in scenes:
@@ -138,10 +145,12 @@ def render_video(
     spine: Spine | None = None,
     pages: Image.Image | None = None,
     photo: Image.Image | None = None,
+    sheets: list[Image.Image] | None = None,
 ) -> VideoResult:
     pal, lay, scenes = _scenes(
-        script, product_name, template, templates_dir, ratio, cover_png, spine, pages, photo
-    )
+        script, product_name, template, templates_dir, ratio, cover_png, spine, pages, photo,
+        sheets, seed,
+    )  # fmt: skip
     events = timeline(scenes)
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     thumb: Image.Image | None = None

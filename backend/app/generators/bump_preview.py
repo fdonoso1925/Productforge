@@ -122,6 +122,11 @@ def _paper(page: Image.Image, height: int) -> Image.Image:
     return sheet
 
 
+def page_sheets(pages: list[Image.Image], height: int = 900) -> list[Image.Image]:
+    """Las páginas sueltas como hojas (con sombra), para animarlas una por una en el video."""
+    return [_paper(p, height) for p in pages[:MAX_PAGES]]
+
+
 def page_fan(pages: list[Image.Image]) -> Image.Image:
     """Las páginas abiertas en abanico: la primera al frente, las otras detrás, giradas."""
     sheets = [_paper(p, 1300) for p in pages[:MAX_PAGES]]

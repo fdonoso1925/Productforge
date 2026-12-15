@@ -12,6 +12,7 @@ todo dentro de la zona segura de Meta (la misma de los anuncios: `ad_templates/s
 
 import math
 import random
+import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Literal
@@ -45,7 +46,35 @@ PHOTO_ZOOM = 0.1  # acercamiento lento de la foto de fondo durante su escena (Ke
 PHOTO_VEIL = 0.74  # opacidad del color de fondo sobre la foto: el texto conserva su contraste
 PHOTO_SCENES = ("hook", "cta")  # el gancho detiene el scroll; el cierre vuelve a la escena
 
-Anim = Literal["up", "pop", "fade", "reveal"]
+WORD_STEP = 0.09  # pausa entre palabras del gancho (entran una por una)
+HOOK_DONE = 1.9  # el gancho se lee completo antes de esto (detener el scroll en < 2 s)
+FAN_SPREAD = 0.62  # cuánto se abren las páginas reales a cada lado del libro (anchos de hoja)
+
+
+@dataclass(frozen=True)
+class Look:
+    """Variante visual de un video, elegida por su id: dos videos del mismo lote no salen
+    calcados. Solo cambia la decoración y el ritmo visual, nunca colores ni contraste."""
+
+    deco: Literal["shapes", "soft", "lines"] = "shapes"
+    highlight: Literal["block", "underline"] = "block"
+    wipe: Literal["up", "side"] = "up"
+
+
+LOOKS: tuple[Look, ...] = tuple(
+    Look(deco, highlight, wipe)  # type: ignore[arg-type]
+    for deco in ("shapes", "soft", "lines")
+    for highlight in ("block", "underline")
+    for wipe in ("up", "side")
+)
+
+
+def choose_look(seed: str) -> Look:
+    """Siempre la misma variante para el mismo video (volver a componer no lo cambia)."""
+    return LOOKS[zlib.crc32(seed.encode()) % len(LOOKS)]
+
+
+Anim = Literal["up", "pop", "fade", "reveal", "fan"]
 Sound = Literal["pop", "thud", "ding", "whoosh"]
 
 
@@ -253,6 +282,7 @@ class Element:
     float_: bool = (
         False  # el producto «respira» después de entrar (nunca crece: no sale de la zona)
     )
+    from_x: float | None = None  # "fan": la hoja sale de detrás del libro (x de partida)
 
 
 @dataclass
@@ -315,7 +345,10 @@ def build_scenes(
     mockup_book: Image.Image | None = None,
     mockup_bundle: Image.Image | None = None,
     photo: Image.Image | None = None,
+    sheets: list[Image.Image] | None = None,
+    look: Look | None = None,
 ) -> tuple[Layout, list[Scene]]:
+    look = look or Look()
     W, H = SIZES[ratio]
     top_f, bottom_f = SAFE[ratio]
     lay = Layout(W, H, round(H * top_f), round(H * (1 - bottom_f)))
@@ -337,24 +370,48 @@ def build_scenes(
     tag = pill(text_sprite(tag_lines, tag_font, pal.on_accent), pal.accent)
     lines = [ln for ln in script.hook_lines if ln.strip()][:3]
     highlight = script.hook_highlight if 0 <= script.hook_highlight < len(lines) else -1
-    line_sprites = []
+    boxed = look.highlight == "block"
+    line_sprites, line_fonts = [], []
     for i, line in enumerate(lines):
         size = 128 if i == highlight else 92
-        color = pal.on_accent if i == highlight else pal.text
+        # Con subrayado la frase clave va en el color del texto (el acento queda debajo).
+        color = pal.on_accent if i == highlight and boxed else pal.text
         font, wrapped = fit_font(fonts.heading_at, line, round(size * k), cw - 60, 1)
         line_sprites.append(text_sprite(wrapped, font, color))
-    padded = [line_sprites[i] if i != highlight else _padded(line_sprites[i], 26, 14)
-              for i in range(len(line_sprites))]  # fmt: skip
+        line_fonts.append((font, wrapped, color))
+    padded = [_padded(s, 26, 14) if i == highlight else s for i, s in enumerate(line_sprites)]
     ys = lay.stack([(tag, False), *[(s, False) for s in padded]], [44, *[18] * (len(padded) - 1)])
     hook.elements.append(Element(tag, cx, ys[0], 0.1, "pop"))
     for i, sprite in enumerate(line_sprites):
         start = 0.35 + 0.35 * i
+        y = ys[i + 1]
         if i == highlight:
-            back = block(padded[i].width, padded[i].height, pal.accent)
-            hook.elements.append(Element(back, cx, ys[i + 1], start, "reveal", None))
-            hook.elements.append(Element(sprite, cx, ys[i + 1], start + 0.12, "pop"))
-        else:
-            hook.elements.append(Element(sprite, cx, ys[i + 1], start, "up"))
+            if boxed:
+                back = block(padded[i].width, padded[i].height, pal.accent)
+                hook.elements.append(Element(back, cx, y, start, "reveal", None))
+            else:
+                bar = block(sprite.width, 16, pal.accent)
+                below = y + sprite.height / 2 + 4
+                hook.elements.append(Element(bar, cx, below, start + 0.3, "reveal", None))
+            hook.elements.append(Element(sprite, cx, y, start + 0.12, "pop"))
+            continue
+        font, wrapped, color = line_fonts[i]
+        words = wrapped[0].split() if len(wrapped) == 1 else []
+        if len(words) < 2:
+            hook.elements.append(Element(sprite, cx, y, start, "up"))
+            continue
+        # Palabra por palabra, en su lugar exacto dentro de la línea (misma fuente y espacio).
+        step = min(WORD_STEP, max(0.03, (HOOK_DONE - 0.42 - start) / (len(words) - 1)))
+        left = cx - font.getlength(wrapped[0]) / 2
+        for j, word in enumerate(words):
+            before = font.getlength(" ".join(words[:j]) + " ") if j else 0.0
+            wx = left + before + font.getlength(word) / 2
+            hook.elements.append(
+                Element(
+                    text_sprite([word], font, color), wx, y, start + step * j, "up",
+                    "pop" if j == 0 else None,
+                )
+            )  # fmt: skip
     scenes.append(hook)
 
     # 2. Problema: título + 3 tarjetas con ✕.
@@ -393,6 +450,8 @@ def build_scenes(
     solution.elements.append(Element(open_line, cx, ys[0], 0.15, "up"))
     solution.elements.append(Element(big, cx, ys[1], 0.6, "pop"))
     if visual is not None:
+        for el in fanned_pages(sheets or [], visual, cx, ys[2], cw, start=1.15):
+            solution.elements.append(el)
         solution.elements.append(Element(visual, cx, ys[2], 0.9, "pop", float_=True))
     solution.elements.append(Element(caption, cx, ys[-1], 1.4, "fade", None))
     scenes.append(solution)
@@ -449,6 +508,31 @@ def build_scenes(
     return lay, scenes
 
 
+def fanned_pages(
+    sheets: list[Image.Image], book: Image.Image, cx: float, cy: float, width: int, start: float
+) -> list[Element]:
+    """Las páginas reales del producto salen de detrás del libro y se abren en abanico, una por
+    una: el video muestra lo que hay dentro, no solo la tapa. Van antes del libro en la lista
+    (se dibujan detrás). Escaladas al alto del libro y sin pasarse del ancho útil."""
+    sheets = sheets[:2]  # dos, una a cada lado: la tercera quedaría tapada por el libro
+    if not sheets:
+        return []
+    _, top, _, bottom = visible_box(book)
+    height = round((bottom - top) * 0.92)
+    out = []
+    for i, sheet in enumerate(sheets):
+        page = fit_height(sheet, height)
+        side = -1 if i == 0 else 1
+        page = page.rotate(-side * 8, resample=Image.Resampling.BICUBIC, expand=True)
+        x0, _, x1, _ = visible_box(page)
+        seen = x1 - x0
+        dx = FAN_SPREAD * seen
+        # Que el borde de afuera de la hoja no pase del ancho útil.
+        dx = min(dx, width / 2 - seen / 2)
+        out.append(Element(page, cx + side * dx, cy, start + 0.18 * i, "fan", "pop", from_x=cx))
+    return out
+
+
 def veiled_photo(photo: Image.Image, lay: Layout, pal: VideoPalette) -> Image.Image:
     """La foto recortada al formato (cubre todo) con un velo del color de fondo: el texto se
     diseñó sobre ese color, así que conserva su contraste y la foto se ve viva debajo."""
@@ -478,19 +562,33 @@ def _padded(sprite: Image.Image, px: int, py: int) -> Image.Image:
 # ───────────────────────────── fondo vivo ─────────────────────────────
 
 
+DECO_KINDS = {
+    "shapes": ("ring", "dot", "plus"),
+    "soft": ("blob", "ring", "blob"),
+    "lines": ("bar", "dot", "bar"),
+}
+
+
 def background(lay: Layout, pal: VideoPalette, seed: str) -> tuple[Image.Image, list]:
-    """Fondo de color y formas decorativas (anillos, puntos, cruces) que flotan suave."""
+    """Fondo de color y formas decorativas que flotan suave; el juego de formas depende de la
+    variante del video (`choose_look`)."""
     base = Image.new("RGBA", (lay.W, lay.H), rgba(pal.bg))
     rnd = random.Random(seed)  # noqa: S311 — decoración, no seguridad
+    kinds = DECO_KINDS[choose_look(seed).deco]
     shapes = []
     for i in range(9):
         size = rnd.randint(70, 150) if i < 6 else rnd.randint(150, 240)
-        kind = ("ring", "dot", "plus")[i % 3]
+        kind = kinds[i % 3]
 
         def draw(d: ImageDraw.ImageDraw, k: int, kind=kind, size=size) -> None:
             s = size * k
             color = rgba(pal.deco)
-            if kind == "ring":
+            if kind == "blob":
+                d.ellipse((0, 0, s - 1, s - 1), fill=rgba(pal.deco, 150))
+            elif kind == "bar":
+                w = max(10, s // 5)
+                d.rounded_rectangle((0, s / 2 - w / 2, s, s / 2 + w / 2), w // 2, fill=color)
+            elif kind == "ring":
                 d.ellipse((0, 0, s - 1, s - 1), outline=color, width=max(4, s // 9))
             elif kind == "dot":
                 d.ellipse((s * 0.2, s * 0.2, s * 0.8, s * 0.8), fill=color)
@@ -500,6 +598,8 @@ def background(lay: Layout, pal: VideoPalette, seed: str) -> tuple[Image.Image, 
                 d.rounded_rectangle((0, s / 2 - w / 2, s, s / 2 + w / 2), w // 2, fill=color)
 
         sprite = hi((size, size), draw)
+        if kind == "bar":
+            sprite = sprite.rotate(35, resample=Image.Resampling.BICUBIC)
         x = rnd.choice([rnd.uniform(0.03, 0.2), rnd.uniform(0.8, 0.97)]) * lay.W
         y = rnd.uniform(0.06, 0.94) * lay.H
         if i >= 6:  # formas grandes en la franja de abajo (sin texto): que no quede vacía
@@ -520,10 +620,25 @@ def zoomed(backdrop: Image.Image, z: float) -> Image.Image:
     return backdrop.resize((w, h), Image.Resampling.BILINEAR, box=box)
 
 
-def wipe(frame: Image.Image, lay: Layout, color: str, cover: float, rising: bool) -> None:
-    """Panel de color inclinado. `rising`: entra desde abajo y cubre (`cover` 0→1); si no,
-    se va hacia arriba destapando la escena nueva (`cover` 1→0)."""
+def wipe(
+    frame: Image.Image, lay: Layout, color: str, cover: float, rising: bool, side: bool = False
+) -> None:
+    """Panel de color inclinado. `rising`: entra y cubre (`cover` 0→1); si no, se va
+    destapando la escena nueva (`cover` 1→0). Sube desde abajo o, con `side`, cruza de
+    izquierda a derecha."""
     if cover <= 0:
+        return
+    if side:
+        slant = WIPE_SLANT * lay.H * 0.5
+        span = lay.W + slant
+        d = ImageDraw.Draw(frame)
+        if rising:  # borde derecho que avanza
+            edge = span * cover - slant
+            d.polygon([(0, 0), (edge + slant, 0), (edge, lay.H), (0, lay.H)], fill=rgba(color))
+        else:  # borde izquierdo que avanza (el panel se va por la derecha)
+            edge = lay.W - span * cover + slant
+            pts = [(edge, 0), (lay.W, 0), (lay.W, lay.H), (edge - slant, lay.H)]
+            d.polygon(pts, fill=rgba(color))
         return
     slant = WIPE_SLANT * lay.W
     span = lay.H + slant
@@ -547,6 +662,7 @@ def frame_at(
     wipe_color: str | None = None,
     wipe_in: bool = False,
     wipe_out: bool = False,
+    wipe_side: bool = False,
 ) -> Image.Image:
     """Un cuadro. `wipe_in`: esta escena empieza destapándose tras el barrido de color;
     `wipe_out`: termina cubierta por el barrido (va otra escena después)."""
@@ -578,6 +694,13 @@ def frame_at(
                 dx = 10 * math.sin(7 * t)
                 ax = el.cx + el.sprite.width * scale / 2 - ARROW_ROOM / 2 + dx
                 put(frame, el.extra, ax, el.cy, scale, fade)
+        elif el.anim == "fan":
+            # La hoja sale de detrás del libro hacia su lugar y luego se mece apenas.
+            e = ease_out(p)
+            start_x = el.cx if el.from_x is None else el.from_x
+            x = start_x + (el.cx - start_x) * e
+            sway = 6 * math.sin(1.8 * (t - el.start)) if p >= 1 else 0.0
+            put(frame, el.sprite, x, el.cy + sway, 0.9 + 0.1 * e, clamp(p * 3) * fade)
         elif el.anim == "fade":
             put(frame, el.sprite, el.cx, el.cy, 1.0, ease_out(p) * fade)
         elif el.anim == "reveal":
@@ -588,9 +711,10 @@ def frame_at(
             put(frame, part, left + width / 2, el.cy, 1.0, fade)
     if wipe_color is not None:
         if wipe_out and t > scene.dur - WIPE:
-            wipe(frame, lay, wipe_color, ease_out(prog(t, scene.dur - WIPE, WIPE)), True)
+            cover = ease_out(prog(t, scene.dur - WIPE, WIPE))
+            wipe(frame, lay, wipe_color, cover, True, wipe_side)
         if wipe_in and t < WIPE:
-            wipe(frame, lay, wipe_color, 1 - ease_out(prog(t, 0, WIPE)), False)
+            wipe(frame, lay, wipe_color, 1 - ease_out(prog(t, 0, WIPE)), False, wipe_side)
     return frame
 
 
@@ -614,6 +738,7 @@ def render_frames(
 ) -> Iterator[Image.Image]:
     """Todos los cuadros del video, en orden (RGBA)."""
     base, shapes = background(lay, pal, seed)
+    side = choose_look(seed).wipe == "side"
     offset = 0.0
     last = len(scenes) - 1
     for i, scene in enumerate(scenes):
@@ -621,6 +746,6 @@ def render_frames(
             t = f / FPS
             yield frame_at(
                 lay, scene, t, base, shapes, offset + t,
-                wipe_color=pal.accent, wipe_in=i > 0, wipe_out=i < last,
+                wipe_color=pal.accent, wipe_in=i > 0, wipe_out=i < last, wipe_side=side,
             )  # fmt: skip
         offset += scene.dur
