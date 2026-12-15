@@ -88,13 +88,21 @@ def cover_html(photo: str, template_id: str = "editorial-premium") -> str:
     return template.render_html("cover_page", c=None, ctx=ctx, cover=cover)
 
 
-def test_with_a_photo_the_book_shows_it_on_top_and_without_it_keeps_its_design() -> None:
+def test_with_a_photo_the_cover_shows_it_and_never_draws_a_book() -> None:
     html = cover_html(JPEG_URI)
-    assert 'class="mk-photo"' in html and JPEG_URI in html and "with-photo" in html
+    assert "cv-has-photo" in html and JPEG_URI in html
     plain = cover_html("")
-    assert 'class="mk-photo"' not in plain and 'class="mk-shape"' in plain
+    assert "cv-has-photo" not in plain and JPEG_URI not in plain
+    # El libro dibujado sobre la portada se quitó: en los anuncios quedaba un libro dentro de otro.
+    assert "mk-cover" not in html and "mk-cover" not in plain
 
 
 def test_every_cover_style_can_show_the_photo() -> None:
-    for template_id in ("bold-moderno", "corporativo-pro", "minimal-clean", "notebook-cuaderno"):
+    for template_id in (
+        "bold-moderno",
+        "corporativo-pro",
+        "minimal-clean",
+        "notebook-cuaderno",
+        "editorial-premium",
+    ):
         assert JPEG_URI in cover_html(JPEG_URI, template_id), template_id

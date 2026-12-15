@@ -3,20 +3,23 @@
 {% set L = ctx.labels %}
 {% block body %}
 {% set entries = [{'id': 'intro', 'title': L.introduction}] %}
-{% for ch in c.chapters %}{% set _ = entries.append({'id': 'ch-' ~ loop.index, 'title': L.chapter ~ ' ' ~ loop.index ~ ' · ' ~ ch.title}) %}{% endfor %}
+{% for ch in c.chapters %}{% set _ = entries.append({'id': 'ch-' ~ loop.index, 'num': '%02d' % loop.index, 'label': L.chapter ~ ' ' ~ loop.index, 'title': ch.title}) %}{% endfor %}
 {% set _ = entries.append({'id': 'end', 'title': L.conclusion}) %}
 {{ toc(entries, L) }}
 
-<section id="intro">
-  <h1>{{ L.introduction }}</h1>
+<section id="intro" class="intro">
+  <h1 class="section-title">{{ L.introduction }}</h1>
   {{ paragraphs(c.introduction, 'lead') }}
   {{ visual(c.overview, ctx) }}
 </section>
 
 {% for ch in c.chapters %}
 <section class="chapter flow" id="ch-{{ loop.index }}">
-  <div class="chapter-label">{{ L.chapter }} {{ loop.index }}</div>
-  <h1>{{ ch.title }}</h1>
+  <div class="chapter-head">
+    <div class="chapter-num">{{ '%02d' % loop.index }}</div>
+    <div class="chapter-label">{{ L.chapter }} {{ loop.index }}</div>
+    <h1 class="chapter-title">{{ ch.title }}</h1>
+  </div>
   {% if ch.photo %}{{ photo(ctx.photos.get('ch' ~ loop.index), ch.photo.caption) }}{% endif %}
   <p class="summary">{{ ch.summary }}</p>
   {% for s in ch.sections %}
@@ -31,8 +34,8 @@
 </section>
 {% endfor %}
 
-<section class="chapter flow" id="end">
-  <h1>{{ L.conclusion }}</h1>
+<section class="chapter flow closing" id="end">
+  <h1 class="section-title">{{ L.conclusion }}</h1>
   {{ paragraphs(c.conclusion) }}
   <h2>{{ L.next_steps }}</h2>
   {{ steps(c.next_steps) }}

@@ -109,6 +109,13 @@ class Template(BaseModel):
             return colors(palette, variant)
 
         env.globals["editorial_colors"] = editorial_colors
+
+        def legible(color: str, over: str, minimum: float = 3.0) -> str:
+            from app.generators.cover import legible as fix
+
+            return fix(color, over, minimum)
+
+        env.globals["legible"] = legible
         return env
 
     def render_html(self, kind: str, **context: object) -> str:

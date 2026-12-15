@@ -11,35 +11,9 @@
 {% set p = t.palette %}
 {# Títulos largos (comunes en la IA) bajan de tamaño para no desbordar la portada. #}
 {% set long = cover.title|length > 60 %}
-{# Libro de la portada: tapa diseñada (color de marca, un círculo y un filete de acento), lomo
-   con su pliegue, canto de las hojas y tapa trasera que asoman (grosor), luz suave y sombra en el
-   piso. Todo con capas de CSS que WeasyPrint sí dibuja (gradientes; sin box-shadow ni filtros). #}
-{% macro mockup(left, top) -%}
-{% set book_bg = p.secondary if s in ["full-bleed", "split"] else p.primary %}
-<div class="mockup" style="left: {{ left }}; top: {{ top }}; transform: rotate(-4deg);">
-  <div class="mk-floor"></div>
-  <div class="mk-board" style="background: {{ book_bg }};"></div>
-  <div class="mk-pages"></div>
-  <div class="mk-cover{% if long %} long{% endif %}{% if photo %} with-photo{% endif %}" style="background: {{ book_bg }}; color: {{ p.on_primary }};">
-    {% if photo %}
-    {# Foto del tema arriba (si el outline la pidió); el título va debajo, sobre el color. #}
-    <div class="mk-photo"><img src="{{ photo }}" alt=""></div>
-    <div class="mk-photo-edge" style="background: {{ p.accent }};"></div>
-    {% else %}
-    <div class="mk-shape" style="background: {{ p.accent }};"></div>
-    <div class="mk-shape small" style="border-color: {{ p.accent }};"></div>
-    {% endif %}
-    <div class="mk-text">
-      <div class="mk-rule" style="background: {{ p.accent }};"></div>
-      <div class="mk-title">{{ cover.title }}</div>
-      {% if cover.product_name != cover.title %}<div class="mk-name">{{ cover.product_name }}</div>{% endif %}
-    </div>
-    <div class="mk-foot" style="background: {{ p.accent }};"></div>
-    <div class="mk-light"></div>
-    <div class="mk-spine"></div>
-  </div>
-</div>
-{%- endmacro %}
+{# Tamaño del título según su largo (la portada nunca se desborda). #}
+{% set n = cover.title|length %}
+{% set cv_size = "xs" if n > 64 else "s" if n > 42 else "m" if n > 26 else "l" if n > 14 else "xl" %}
 {# Tapa «Libro editorial»: la piden las plantillas de libro (style.cover = editorial, con su
    diseño en style.book) o, en productos anteriores, cover.design = editorial (diseño clásico).
    - classic: papel claro, título grande, foto fundida al centro, frase al pie entre filetes.
@@ -102,45 +76,50 @@
   </div>
 </section>
 {% else %}
-<section class="cover" style="background: {% if s == 'full-bleed' %}{{ p.primary }}{% elif s == 'centered' %}{{ p.surface }}{% else %}{{ p.background }}{% endif %};
-  color: {% if s == 'full-bleed' %}{{ p.on_primary }}{% else %}{{ p.text }}{% endif %};">
-  {% if bg %}
-  {% elif t.style.decoration == 'blob' %}
-  <div class="deco" style="right: -40mm; top: -30mm; width: 140mm; height: 140mm; border-radius: 70mm; background: {{ p.accent }}55;"></div>
-  <div class="deco" style="left: -30mm; bottom: -40mm; width: 110mm; height: 110mm; border-radius: 55mm; background: {{ p.secondary }}33;"></div>
-  {% elif t.style.decoration == 'dots' %}
-  <div class="deco" style="left: 0; top: 0; width: 210mm; height: 297mm; background-image: radial-gradient({{ p.accent }} 1.4mm, transparent 1.6mm); background-size: 12mm 12mm; opacity: 0.35;"></div>
-  {% elif t.style.decoration == 'diagonal' %}
-  <div class="deco" style="left: -20mm; top: 180mm; width: 260mm; height: 40mm; background: {{ p.accent }}; transform: rotate(-12deg);"></div>
-  {% endif %}
-
+{# Portadas de plantilla: tipografía grande, foto del tema (si el outline la pidió) o arte
+   generativo, y nada de libros dibujados. El texto queda donde lo espera text_zone (cover_art). #}
+{% set dark = s in ['full-bleed', 'band'] %}
+{% set ink = p.on_primary if dark or bg else p.primary %}
+{% set kick = p.on_primary if bg else legible(p.accent, p.primary if dark else (p.surface if s == 'centered' else p.background), 3.0) %}
+{% set show_photo = photo and not bg %}
+<section class="cover cv cv-{{ s }}{% if show_photo %} cv-has-photo{% endif %}" style="background: {% if s == 'full-bleed' %}{{ p.primary }}{% elif s == 'centered' %}{{ p.surface }}{% else %}{{ p.background }}{% endif %};
+  color: {% if dark or bg %}{{ p.on_primary }}{% else %}{{ p.text }}{% endif %};">
   {% if bg %}
   <div class="cover-art"><img src="{{ bg }}" alt=""><div class="cover-veil" style="background: {{ p.primary }}; opacity: {{ veil }};"></div></div>
-  {% elif art %}
-  <div class="cover-art">{{ art|safe }}</div>
+  {% else %}
+  {% if art and not (show_photo and s in ['full-bleed']) %}<div class="cover-art">{{ art|safe }}</div>
+  {% elif t.style.decoration == 'blob' %}
+  <div class="deco" style="right: -40mm; top: -30mm; width: 140mm; height: 140mm; border-radius: 70mm; background: {{ p.accent }}44;"></div>
+  <div class="deco" style="left: -30mm; bottom: -40mm; width: 110mm; height: 110mm; border-radius: 55mm; background: {{ p.secondary }}26;"></div>
+  {% elif t.style.decoration == 'dots' %}
+  <div class="deco" style="left: 0; top: 0; width: 210mm; height: 297mm; background-image: radial-gradient({{ p.accent }} 1.2mm, transparent 1.4mm); background-size: 12mm 12mm; opacity: 0.28;"></div>
+  {% elif t.style.decoration == 'diagonal' %}
+  <div class="deco" style="left: -20mm; top: 196mm; width: 260mm; height: 22mm; background: {{ p.accent }}; transform: rotate(-12deg);"></div>
   {% endif %}
-  {% if s == 'split' %}
-  <div class="deco" style="left: 0; top: 0; width: 84mm; height: 297mm; background: {{ p.primary }};"></div>
-  {{ mockup('8mm', '100mm') }}
-  <div class="cover-inner" style="left: 96mm; top: 70mm;">
-  {% elif s == 'band' %}
-  <div class="deco" style="left: 0; top: 0; width: 210mm; height: 150mm; background: {{ p.primary }};"></div>
-  <div class="cover-inner" style="top: 30mm; color: {{ p.on_primary }};">
+  {% if s == 'band' %}
+  <div class="deco cv-band-fill" style="background: {{ p.primary }};"></div>
+  <div class="deco cv-band-edge" style="background: {{ p.accent }};"></div>
+  {% if show_photo %}<div class="cv-photo cv-photo-band"><img src="{{ photo }}" alt=""></div>{% endif %}
+  {% elif s == 'split' %}
+  <div class="deco cv-panel" style="background: {{ p.primary }};">{% if show_photo %}<img src="{{ photo }}" alt="">{% endif %}</div>
+  <div class="deco cv-panel-edge" style="background: {{ p.accent }};"></div>
   {% elif s == 'notebook' %}
   <div class="deco" style="left: 0; top: 0; width: 210mm; height: 297mm; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 8.4mm, #C7D2FE 8.4mm, #C7D2FE 8.6mm);"></div>
   <div class="deco" style="left: 26mm; top: 0; width: 0.8mm; height: 297mm; background: #FCA5A5;"></div>
-  <div class="deco" style="left: 70mm; top: 34mm; width: 70mm; height: 14mm; background: {{ p.accent }}CC; transform: rotate(-3deg);"></div>
-  <div class="cover-inner" style="left: 36mm; top: 62mm;">
+  <div class="deco" style="left: 70mm; top: 38mm; width: 70mm; height: 14mm; background: {{ p.accent }}CC; transform: rotate(-3deg);"></div>
+  {% if show_photo %}<div class="cv-polaroid"><img src="{{ photo }}" alt=""><div class="cv-tape" style="background: {{ p.accent }}CC;"></div></div>{% endif %}
+  {% elif s == 'full-bleed' %}
+  {% if show_photo %}<div class="cv-photo cv-photo-bleed"><img src="{{ photo }}" alt="">
+    <div class="cv-photo-fade" style="background: linear-gradient(to bottom, {{ p.primary }} 0%, {{ p.primary }}00 38%);"></div></div>{% endif %}
   {% else %}
-  <div class="cover-inner" style="top: 48mm;">
+  {% if show_photo %}<div class="cv-photo cv-photo-framed"><img src="{{ photo }}" alt=""><div class="cv-frame-bar" style="background: {{ kick }};"></div></div>{% endif %}
   {% endif %}
-    {% if cover.product_name and cover.product_name != cover.title %}<div class="cover-kicker"{% if bg %} style="color: {{ p.on_primary }}; opacity: 0.85;"{% endif %}>{{ cover.product_name }}</div>{% endif %}
-    <div class="cover-title{% if long %} long{% endif %}" style="color: {% if s in ['full-bleed', 'band'] %}{{ p.on_primary }}{% else %}{{ p.primary }}{% endif %};">{{ cover.title }}</div>
-    <div class="cover-subtitle">{{ cover.subtitle }}</div>
-    {% if cover.promise %}
-    <div class="cover-promise" style="background: {% if bg %}{{ p.on_primary }}; color: {{ p.primary }}{% elif s in ['full-bleed', 'band'] %}{{ p.accent }}; color: {{ p.primary }}{% else %}{{ p.primary }}; color: {{ p.on_primary }}{% endif %};">{{ cover.promise }}</div>
-    {% endif %}
+  {% endif %}
+  <div class="cv-text">
+    {% if cover.product_name and cover.product_name != cover.title %}<div class="cv-kicker" style="color: {{ kick }};"><span class="cv-kicker-bar" style="background: {{ kick }};"></span>{{ cover.product_name }}</div>{% endif %}
+    <div class="cv-title cv-{{ cv_size }}" style="color: {{ ink }};">{{ cover.title }}</div>
+    {% if cover.subtitle %}<div class="cv-subtitle">{{ cover.subtitle }}</div>{% endif %}
+    {% if cover.promise %}<div class="cv-promise"><span class="cv-promise-bar" style="background: {{ kick }};"></span>{{ cover.promise }}</div>{% endif %}
   </div>
-  {% if s in ['centered', 'full-bleed', 'notebook'] %}{{ mockup('70mm', '150mm') }}{% elif s == 'band' %}{{ mockup('124mm', '168mm') }}{% endif %}
 </section>
 {% endif %}

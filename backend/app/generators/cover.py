@@ -98,6 +98,13 @@ def _towards(color: str, target: str, over: str, minimum: float) -> str:
     return color
 
 
+def legible(color: str, over: str, minimum: float = 3.0) -> str:
+    """`color` si ya se lee sobre `over`; si no, oscurecido (o aclarado sobre fondo oscuro)
+    hasta el contraste `minimum`. Para acentos claros (amarillo, lima) sobre papel blanco."""
+    target = "#000000" if luminance(hex_rgb(over)) > 0.18 else "#FFFFFF"
+    return _towards(color, target, over, minimum)
+
+
 def editorial_colors(palette: Palette, variant: str = "classic") -> dict[str, str]:
     """Colores de la tapa editorial a partir de la paleta de la plantilla, siempre legibles:
     tinta (título) con contraste ≥ 7 sobre el papel y dorado (subtítulo, rombos, filetes) ≥ 3
