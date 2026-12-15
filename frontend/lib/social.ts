@@ -79,7 +79,8 @@ export function networkStates(post: SocialPostRow, progress: PublishProgress | n
     if (entry?.id) return { network, state: "done", percent: 100 };
     const running = progress?.network === network && (post.status === "publishing" || post.status === "approved");
     if (running) return { network, state: "running", percent: Math.max(0, Math.min(99, progress?.network_percent ?? 0)) };
-    if (entry?.error && post.status !== "publishing" && post.status !== "approved") return { network, state: "failed", percent: 0 };
+    // Terminó (o se cortó) sin publicar en esta red: con motivo o, si quedó «en espera», sin él.
+    if (entry && !["publishing", "approved"].includes(post.status)) return { network, state: "failed", percent: 0 };
     return { network, state: "waiting", percent: 0 };
   });
 }

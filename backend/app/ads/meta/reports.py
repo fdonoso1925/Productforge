@@ -138,6 +138,7 @@ def creative_url(creative: dict | None) -> str | None:
         *(
             u.get("website_url")
             for u in (creative.get("asset_feed_spec") or {}).get("link_urls") or []
+            if isinstance(u, dict)
         ),
         creative.get("link_url"),
         creative.get("object_url"),

@@ -136,9 +136,19 @@ async def fail_social(services: Services, job: dict, exc: Exception) -> None:
         elif job["kind"] == "social_publish" and payload.get("post_id"):
             post = await services.social_posts.get(payload["post_id"])  # type: ignore[union-attr]
             if post["status"] == "publishing":
-                done = [n for n, v in (post.get("published") or {}).items() if (v or {}).get("id")]
+                published = dict(post.get("published") or {})
+                done = [n for n, v in published.items() if (v or {}).get("id")]
+                # Las redes que esperaban su turno (o a medias) quedan como fallidas, con motivo,
+                # para que el resumen diga qué faltó y «Reintentar» las vuelva a intentar.
+                for network, value in published.items():
+                    if not (value or {}).get("id") and not (value or {}).get("error"):
+                        published[network] = {
+                            "error": "Se interrumpió antes de terminar.",
+                            "step": (job.get("progress") or {}).get("step") or "connect",
+                        }
                 await services.social_posts.update(  # type: ignore[union-attr]
                     post["id"],
+                    published=published,
                     status="partial" if done else "error",
                     error="La publicación se interrumpió: puedes reintentar.",
                 )
