@@ -291,11 +291,30 @@ def test_a_bump_image_shows_the_bump_itself_not_the_main_cover(ctx, monkeypatch)
     monkeypatch.setattr(bump_preview, "page_fan", fan)
     monkeypatch.setattr(bump_preview, "sheet_window", window)
     monkeypatch.setattr(products_api, "cover_mockup", cover)
+    fronts: list[str] = []
+    real_render, real_inside = products_api.render_mockup, bump_preview.inside_mockup
+
+    def front(kind, *args, **kwargs):
+        fronts.append(kind)
+        return real_render(kind, *args, **kwargs)
+
+    def inside(fan, book, share=0.62):
+        fronts.append(f"inside:{share}")
+        return real_inside(fan, book, share)
+
+    monkeypatch.setattr(products_api, "render_mockup", front)
+    monkeypatch.setattr(bump_preview, "inside_mockup", inside)
     for order in range(3):
         assert client.post(f"/products/{pid}/order-bumps/{order}/hotmart-image").status_code == 200
     # la fórmula no tiene valor calculado: la celda queda en blanco, nunca se inventa
     assert shown == ["fan:3", "sheet:Gastos:['Total', '']"]
     assert covers == ["cover"]  # el tercero no tiene archivos todavía
+    # Delante de sus páginas va su libro con lomo y, delante de la planilla, su tablet.
+    expected = []
+    for bump in product["outline"]["order_bumps"][:2]:
+        kind = "tablet" if bump["format"] in products_api.SCREEN_FORMATS else "book"
+        expected += [kind, f"inside:{products_api.BUMP_PRODUCT_SHARE[kind]}"]
+    assert fronts[:4] == expected
 
     # fondo distinto del principal
     jpg = services.storage.objects[f"{USER}/{pid}/hotmart/bump-0-clean.jpg"]
