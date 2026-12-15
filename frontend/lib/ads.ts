@@ -243,6 +243,10 @@ export type MetaBatch = {
   /** Métricas de cada video subido (id del video → totales). */
   video_results?: Record<string, MetricTotals>;
   paused_at?: string | null;
+  /** 3-1-5: presupuesto diario de cada campaña, en orden. */
+  campaign_budgets?: number[];
+  start_time?: string | null;
+  cta?: CampaignCta;
   error: string | null;
 };
 
@@ -293,10 +297,52 @@ export type MetaPlan = {
   angles: string[];
 };
 
+/** Botón del anuncio para toda la campaña («auto» = el que la IA eligió en cada anuncio). */
+export const CAMPAIGN_CTAS = [
+  "auto",
+  "SHOP_NOW",
+  "BUY_NOW",
+  "ORDER_NOW",
+  "LEARN_MORE",
+  "GET_OFFER",
+  "SIGN_UP",
+  "DOWNLOAD",
+  "SUBSCRIBE",
+  "CONTACT_US",
+] as const;
+export type CampaignCta = (typeof CAMPAIGN_CTAS)[number];
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** ISO (UTC) → valor de `<input type="datetime-local">` en la hora de este computador. */
+export function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Valor de `datetime-local` (hora de este computador) → ISO con zona; vacío o inválido = null. */
+export function fromLocalInput(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Un presupuesto por campaña: conserva lo escrito y completa con `fallback` hasta `count`. */
+export function fitBudgets(budgets: string[], count: number, fallback: string): string[] {
+  return Array.from({ length: count }, (_, i) => budgets[i] ?? fallback);
+}
+
 export type MetaPublishInput = {
   link_url: string;
   objective: "traffic" | "sales";
-  daily_budget: number;
+  /** Total diario (ABO). En CBO 3-1-5 va `campaign_budgets`, uno por campaña. */
+  daily_budget?: number;
+  campaign_budgets?: number[];
+  /** Desde cuándo entregan (ISO). Todo sigue en pausa hasta activarlo en Ads Manager. */
+  start_time?: string | null;
+  cta?: CampaignCta;
   budget_mode: BudgetMode;
   /** Crear una campaña nueva aunque el lote ya tenga una (la anterior queda en Meta). */
   new_campaign?: boolean;

@@ -963,8 +963,37 @@
       "applyBudgetConfirm": "Clique de novo para mudar na Meta",
       "pauseAll": "Pausar tudo",
       "pauseAllConfirm": "Clique de novo para pausar as campanhas",
-      "editHint": "O orçamento é dividido como na criação. Ativar é feito no Gerenciador de Anúncios.",
-      "pausedAt": "Pausadas pelo app em {date}."
+      "editHint": "As mudanças são aplicadas na Meta na hora. Ativar é feito no Gerenciador de Anúncios.",
+      "pausedAt": "Pausadas pelo app em {date}.",
+      "perCampaign": {
+        "label": "Orçamento diário de cada campanha ({currency})",
+        "campaign": "Campanha {n}",
+        "total": "Total por dia: {total} {currency}",
+        "missing": "Informe o orçamento de cada campanha"
+      },
+      "start": {
+        "label": "Início (dia e hora)",
+        "hint": "Opcional. No horário deste computador. Tudo é criado pausado: quando você ativar no Gerenciador de Anúncios, a Meta começa a veicular a partir deste horário.",
+        "past": "Esse horário já passou: escolha um no futuro.",
+        "current": "Início programado: {date} (começa a veicular quando você ativar).",
+        "edit": "Novo horário de início",
+        "apply": "Mudar horário",
+        "applyConfirm": "Clique de novo para mudar na Meta"
+      },
+      "cta": {
+        "label": "Botão do anúncio",
+        "hint": "O mesmo botão em todos os anúncios da campanha, ou o que a IA escolheu em cada um.",
+        "auto": "Escolhido pela IA em cada anúncio",
+        "SHOP_NOW": "Comprar",
+        "BUY_NOW": "Comprar agora",
+        "ORDER_NOW": "Pedir agora",
+        "LEARN_MORE": "Saiba mais",
+        "GET_OFFER": "Obter oferta",
+        "SIGN_UP": "Cadastre-se",
+        "DOWNLOAD": "Baixar",
+        "SUBSCRIBE": "Assinar",
+        "CONTACT_US": "Fale conosco"
+      }
     },
     "angleNames": {
       "dolor": "Dor",

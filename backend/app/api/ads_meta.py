@@ -12,6 +12,8 @@ from app.ads.meta import structure
 from app.ads.meta.client import MetaError
 from app.ads.meta.jobs import (
     apply_budget,
+    apply_campaign_budgets,
+    apply_start_time,
     campaign_ids,
     publishable,
     publishable_video,
@@ -28,6 +30,35 @@ User = Annotated[CurrentUser, Depends(get_current_user)]
 
 DEFAULT_COUNTRIES = {"es": ["MX", "CO", "AR", "CL", "PE"], "pt": ["BR"]}
 MAX_DAILY_BUDGET = 1000  # en la moneda de la cuenta; es un tope de cordura, no de costo
+MAX_SCHEDULE_DAYS = 365
+# Botón del anuncio. «auto» = el que la IA eligió en cada anuncio.
+CampaignCta = Literal[
+    "auto",
+    "SHOP_NOW",
+    "BUY_NOW",
+    "ORDER_NOW",
+    "LEARN_MORE",
+    "GET_OFFER",
+    "SIGN_UP",
+    "DOWNLOAD",
+    "SUBSCRIBE",
+    "CONTACT_US",
+]
+Budget = Annotated[float, Field(gt=0, le=MAX_DAILY_BUDGET)]
+
+
+def scheduled(value: datetime | None) -> datetime | None:
+    """Hora de inicio: con zona horaria, en el futuro y a menos de un año."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        raise ValueError("la hora de inicio debe llevar zona horaria")
+    now = datetime.now(UTC)
+    if value <= now:
+        raise ValueError("la hora de inicio ya pasó")
+    if (value - now).days > MAX_SCHEDULE_DAYS:
+        raise ValueError("la hora de inicio es de más de un año adelante")
+    return value.astimezone(UTC)
 
 
 class MetaStatusOut(BaseModel):
@@ -79,8 +110,15 @@ async def meta_status(user: User, services: ServicesDep) -> MetaStatusOut:
 class MetaPublishIn(BaseModel):
     link_url: str = Field(min_length=10, max_length=500)
     objective: Literal["traffic", "sales"] = "traffic"
-    daily_budget: float = Field(gt=0, le=MAX_DAILY_BUDGET)
+    # Total diario (ABO y lotes anteriores). En CBO 3-1-5 va un monto por campaña y el total es
+    # su suma.
+    daily_budget: Budget | None = None
+    campaign_budgets: list[Budget] | None = Field(default=None, min_length=1, max_length=3)
     countries: list[str] = Field(min_length=1, max_length=25)
+    # Desde cuándo entregan los conjuntos. Todo sigue en pausa: al activarlo en Ads Manager, Meta
+    # empieza a esa hora.
+    start_time: datetime | None = None
+    cta: CampaignCta = "auto"
     # CBO por defecto: 3 campañas × 1 conjunto × 5 anuncios distintos; el presupuesto es el
     # total del día y se divide entre las campañas. ABO: una campaña, un conjunto por ángulo.
     budget_mode: Literal["cbo", "abo"] = "cbo"
@@ -105,6 +143,21 @@ class MetaPublishIn(BaseModel):
             raise ValueError("los países van como códigos de 2 letras (MX, BR…)")
         return sorted(set(codes))
 
+    @field_validator("start_time")
+    @classmethod
+    def future_start(cls, value: datetime | None) -> datetime | None:
+        return scheduled(value)
+
+    @model_validator(mode="after")
+    def budgets(self) -> "MetaPublishIn":
+        if self.campaign_budgets:
+            if self.budget_mode != "cbo":
+                raise ValueError("el presupuesto por campaña es solo para CBO 3-1-5")
+            self.daily_budget = round(sum(self.campaign_budgets), 2)
+        if self.daily_budget is None:
+            raise ValueError("indica el presupuesto diario")
+        return self
+
 
 class MetaBatchOut(BaseModel):
     status: str = "none"  # none | publishing | done | partial | error
@@ -127,6 +180,9 @@ class MetaBatchOut(BaseModel):
     video_totals: dict[str, float] | None = None
     active_ads: int = 0  # anuncios que alguien ya activó en Ads Manager
     # Anuncios que Meta rechazó o limitó, con sus razones (de `ad_review_feedback`).
+    campaign_budgets: list[float] = []  # 3-1-5: el de cada campaña, en orden
+    start_time: str | None = None
+    cta: str = "auto"
     rejections: list[dict] = []
     video_results: dict[str, dict[str, float]] = {}  # métricas por video (id → totales)
     paused_at: str | None = None
@@ -160,6 +216,9 @@ def batch_meta_out(state: dict, *, publishing: bool) -> MetaBatchOut:
         campaign_id=state.get("campaign_id"),
         synced_at=state.get("synced_at"),
         active_ads=sum(1 for v in statuses.values() if v == "ACTIVE"),
+        campaign_budgets=[float(b) for b in state.get("campaign_budgets") or []],
+        start_time=state.get("start_time"),
+        cta=state.get("cta") or "auto",
         rejections=list(state.get("rejections") or []),
         video_results=dict(state.get("video_results") or {}),
         paused_at=state.get("paused_at"),
@@ -190,6 +249,9 @@ SETTING_LABELS = {
     "daily_budget": "presupuesto diario",
     "countries": "países",
     "budget_mode": "reparto del presupuesto (CBO/ABO)",
+    "campaign_budgets": "presupuesto de cada campaña",
+    "start_time": "hora de inicio",
+    "cta": "botón del anuncio",
 }
 
 
@@ -222,6 +284,15 @@ def changed_settings(previous: dict, body: "MetaPublishIn") -> list[str]:
     # Las campañas anteriores a la opción CBO/ABO no la guardaron: no cuenta como diferencia.
     if previous.get("budget_mode") and previous["budget_mode"] != body.budget_mode:
         changed.append("budget_mode")
+    if body.campaign_budgets and [float(b) for b in previous.get("campaign_budgets") or []] != [
+        float(b) for b in body.campaign_budgets
+    ]:
+        changed.append("campaign_budgets")
+    start = body.start_time.isoformat() if body.start_time else None
+    if previous.get("start_time") != start and (start or previous.get("start_time")):
+        changed.append("start_time")
+    if (previous.get("cta") or "auto") != body.cta:
+        changed.append("cta")
     return [SETTING_LABELS[k] for k in changed]
 
 
@@ -339,7 +410,18 @@ async def batch_to_meta(
         if await services.jobs.active_for_batch(batch_id, kind=kind):
             raise HTTPException(status.HTTP_409_CONFLICT, "ya hay una operación con Meta en curso")
     previous = batch.get("meta") or {}
-    payload = body.model_dump(exclude={"new_campaign"})
+    if body.campaign_budgets:
+        stored = None if body.new_campaign else previous.get("campaigns")
+        items = plan_items(creatives, videos, split=True, stored=stored)
+        count = len(stored) if stored else len({i.campaign for i in items if i.campaign})
+        if len(body.campaign_budgets) != count:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                {"errors": [f"indica un presupuesto para cada una de las {count} campañas"]},
+            )
+    payload = body.model_dump(mode="json", exclude={"new_campaign"})
+    # Un solo formato de hora (el mismo que compara `changed_settings` y que guarda la edición).
+    payload["start_time"] = body.start_time.isoformat() if body.start_time else None
     if previous.get("campaign_id"):
         meta = await resolve_meta(services, user.id)
         status_ = await campaign_status(meta, campaign_ids(previous))
@@ -375,13 +457,27 @@ async def batch_to_meta(
 class MetaEditIn(BaseModel):
     """Cambios a la campaña ya creada. Activar no es una opción: eso se hace en Ads Manager."""
 
-    daily_budget: float | None = Field(default=None, gt=0, le=MAX_DAILY_BUDGET)
+    daily_budget: Budget | None = None  # total (ABO y campañas anteriores)
+    campaign_budgets: list[Budget] | None = Field(default=None, min_length=1, max_length=3)
+    start_time: datetime | None = None
     pause: bool = False
+
+    @field_validator("start_time")
+    @classmethod
+    def future_start(cls, value: datetime | None) -> datetime | None:
+        return scheduled(value)
 
     @model_validator(mode="after")
     def something(self) -> "MetaEditIn":
-        if self.daily_budget is None and not self.pause:
-            raise ValueError("indica un presupuesto nuevo o pausar")
+        if (
+            self.daily_budget is None
+            and not self.campaign_budgets
+            and self.start_time is None
+            and not self.pause
+        ):
+            raise ValueError("indica un presupuesto, una hora de inicio o pausar")
+        if self.daily_budget is not None and self.campaign_budgets:
+            raise ValueError("indica el total o el de cada campaña, no los dos")
         return self
 
 
@@ -399,12 +495,32 @@ async def edit_meta_campaign(
     for kind in ("ad_meta_publish", "ad_meta_sync"):
         if await services.jobs.active_for_batch(batch_id, kind=kind):
             raise HTTPException(status.HTTP_409_CONFLICT, "ya hay una operación con Meta en curso")
+    if body.campaign_budgets:
+        created = [c for c in state.get("campaigns") or [] if c.get("campaign_id")]
+        if state.get("structure") != structure.STRUCTURE or not created:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                {"errors": ["solo las campañas 3-1-5 llevan un presupuesto por campaña"]},
+            )
+        if len(body.campaign_budgets) != len(created):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                {"errors": [f"indica un presupuesto para cada una de las {len(created)} campañas"]},
+            )
     meta = await resolve_meta(services, user.id)
     try:
         if body.daily_budget is not None:
             currency = state.get("currency") or await meta.currency()
             await apply_budget(meta, state, body.daily_budget, currency)
             state["daily_budget"] = body.daily_budget
+            state.pop("campaign_budgets", None)  # el total se repartió en partes iguales
+        if body.campaign_budgets:
+            await apply_campaign_budgets(meta, state, list(body.campaign_budgets))
+            state["campaign_budgets"] = list(body.campaign_budgets)
+            state["daily_budget"] = round(sum(body.campaign_budgets), 2)
+        if body.start_time is not None:
+            await apply_start_time(meta, state, body.start_time.isoformat())
+            state["start_time"] = body.start_time.isoformat()
         if body.pause:
             for campaign_id in ids:
                 await meta.pause(campaign_id)

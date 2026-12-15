@@ -16,15 +16,22 @@ export function MetaUploadPlan({
   urls,
   refreshKey,
   mode,
+  onPlan,
 }: {
   batchId: string;
   urls: Record<string, string>;
   refreshKey: string;
   mode: BudgetMode;
+  /** Avisa el plan cargado (el formulario pide un presupuesto por campaña). */
+  onPlan?: (plan: MetaPlan | null) => void;
 }) {
   const t = useTranslations("ads.metaPlan");
   const [plan, setPlan] = useState<MetaPlan | null>(null);
   const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    onPlan?.(plan);
+  }, [plan, onPlan]);
 
   useEffect(() => {
     let alive = true;

@@ -346,8 +346,11 @@ export const api = {
   adsMetaPublish: (batchId: string, body: MetaPublishInput) =>
     call<{ job_id: string }>(`/ads/batches/${batchId}/meta`, { method: "POST", body: JSON.stringify(body) }),
   adsMetaPlan: (batchId: string, mode: BudgetMode) => call<MetaPlan>(`/ads/batches/${batchId}/meta/plan?mode=${mode}`),
-  /** Cambia el presupuesto diario total o pausa las campañas ya creadas (nunca activa). */
-  adsMetaEdit: (batchId: string, body: { daily_budget?: number; pause?: boolean }) =>
+  /** Cambia presupuestos u hora de inicio, o pausa las campañas ya creadas (nunca activa). */
+  adsMetaEdit: (
+    batchId: string,
+    body: { daily_budget?: number; campaign_budgets?: number[]; start_time?: string; pause?: boolean },
+  ) =>
     call<MetaBatch>(`/ads/batches/${batchId}/meta/campaign`, { method: "PUT", body: JSON.stringify(body) }),
   adsMetaSync: (batchId: string) =>
     call<{ job_id: string }>(`/ads/batches/${batchId}/meta/sync`, { method: "POST" }),
