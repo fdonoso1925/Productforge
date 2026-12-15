@@ -17,7 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { formatMetric } from "./results-panel";
 
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 const PERIODS = ["7", "30", "90", "all"] as const;
 
 type Batch = Pick<BatchRow, "id" | "niche" | "market" | "brief" | "meta" | "created_at">;
@@ -75,10 +75,10 @@ export function DashboardView() {
   const batchOf = (id: string) => data?.batches.find((b) => b.id === id);
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
+    <section className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 md:px-10 md:py-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-bold">{t("title")}</h1>
+          <h2 className="text-xl font-semibold">{t("title")}</h2>
           <p className="text-sm text-muted-foreground">{t("hint")}</p>
         </div>
         <div className="flex gap-4 text-sm text-muted-foreground">
@@ -130,7 +130,7 @@ export function DashboardView() {
                 [r("roas"), formatMetric(view.derived.roas, "ratio")],
               ] as const
             ).map(([label, value]) => (
-              <div key={label} className="rounded-[18px] bg-card p-4">
+              <div key={label} className="rounded-2xl bg-card p-4">
                 <dt className="text-xs text-muted-foreground">{label}</dt>
                 <dd className="mt-1 text-xl font-bold tabular-nums">{value}</dd>
               </div>
@@ -184,7 +184,7 @@ export function DashboardView() {
           </section>
         </>
       )}
-    </main>
+    </section>
   );
 }
 
@@ -211,7 +211,7 @@ function SpendChart({
   const first = series[0].day;
   const last = series[series.length - 1].day;
   return (
-    <section className="flex flex-col gap-2 rounded-[18px] bg-card p-4" aria-label={label}>
+    <section className="flex flex-col gap-2 rounded-2xl bg-card p-4" aria-label={label}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{label}</h2>
         <p className="flex items-center gap-4 text-xs text-muted-foreground">

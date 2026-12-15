@@ -43,7 +43,7 @@ export type ProductOption = {
 
 const STEPS = ["brief", "avatars", "angles"] as const;
 const DEFAULT_TEMPLATE = "minimal-clean";
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 function emptyManual(market: Market): AdBrief {
   return {
@@ -254,10 +254,10 @@ function AdsForm({ products, initialProductId, defaultMarket, draftKey, draft, o
   };
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
+    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-5 py-7 md:px-10 md:py-10">
       <header className="flex flex-col gap-4">
         <div className="flex items-center justify-between">
-          <h1 className="text-[26px] font-bold">{t("title")}</h1>
+          <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">{t("title")}</h1>
           <Link href="/ads" className="text-sm text-muted-foreground hover:underline">
             {t("back")}
           </Link>
@@ -429,7 +429,7 @@ function AdsForm({ products, initialProductId, defaultMarket, draftKey, draft, o
         <section className="flex flex-col gap-5">
           <p className="text-sm text-muted-foreground">{t("angles.hint")}</p>
           {angles && angles.winners.length > 0 && (
-            <p className="rounded-lg bg-emerald-500/10 p-3 text-sm">{t("angles.winnersHint")}</p>
+            <p className="rounded-lg bg-success/10 p-3 text-sm">{t("angles.winnersHint")}</p>
           )}
           {pending && !angles && <Loading text={t("angles.loading")} />}
           {angles && (
@@ -445,7 +445,7 @@ function AdsForm({ products, initialProductId, defaultMarket, draftKey, draft, o
                           <p className="flex flex-wrap items-center gap-2 font-medium">
                             {info?.name ?? p.angle_id}
                             {angles.winners.includes(p.angle_id) && (
-                              <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                              <Badge variant="secondary" className="bg-success/15 text-success">
                                 <Trophy aria-hidden />
                                 {t("angles.winner")}
                               </Badge>

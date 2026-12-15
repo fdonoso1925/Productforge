@@ -35,6 +35,7 @@ import type {
   SimilarityReport,
   TeardownResult,
 } from "@/lib/pages";
+import type { MediaUrls, SocialStatus } from "@/lib/social";
 import type {
   ArtChoice,
   CoverDesign,
@@ -288,6 +289,26 @@ export const api = {
   pagesBrief: (productId: string) => call<PageBriefPreview>(`/pages/brief?product_id=${productId}`),
   pagesCreate: (body: PageInput) =>
     call<{ page_id: string; job_id: string }>("/pages", { method: "POST", body: JSON.stringify(body) }),
+  // ── Redes sociales ──
+  socialStatus: () => call<SocialStatus>("/social/status"),
+  /** Escribe (IA) y compone las publicaciones; quedan en revisión. */
+  socialCreate: (body: { product_id: string; image: number; carousel: number; reel: number; link_url?: string }) =>
+    call<{ set_id: string; job_id: string }>("/social/sets", { method: "POST", body: JSON.stringify(body) }),
+  socialUrls: (postId: string) => call<MediaUrls>(`/social/posts/${postId}/urls`),
+  /** Editar el texto (sin IA). Si cambia lo que se ve, devuelve el job que recompone. */
+  socialEdit: (postId: string, body: { caption?: string; hashtags?: string[] }) =>
+    call<{ job_id: string | null }>(`/social/posts/${postId}`, { method: "PUT", body: JSON.stringify(body) }),
+  socialRender: (postId: string) =>
+    call<{ job_id: string | null }>(`/social/posts/${postId}/render`, { method: "POST" }),
+  /** El OK del usuario: publicar ahora (`scheduled_at` nulo) o a esa hora, en las redes elegidas. */
+  socialApprove: (postId: string, body: { instagram: boolean; facebook: boolean; scheduled_at: string | null }) =>
+    call<{ status: string; scheduled_at?: string | null }>(`/social/posts/${postId}/approve`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  socialUnschedule: (postId: string) =>
+    call<{ status: string }>(`/social/posts/${postId}/unschedule`, { method: "POST" }),
+  socialDiscard: (postId: string) => call<{ status: string }>(`/social/posts/${postId}/discard`, { method: "POST" }),
   pagesState: (pageId: string) => call<{ working: boolean }>(`/pages/${pageId}/state`),
   pagesHtml: (pageId: string) => call<{ html: string; filename: string }>(`/pages/${pageId}/html`),
   pagesExport: (pageId: string) =>

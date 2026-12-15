@@ -25,7 +25,7 @@ import { ApiError, api } from "@/lib/api";
 import { MetaUploadPlan } from "./meta-plan";
 
 const POLL_MS = 3000;
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 function message(e: unknown): string {
   if (e instanceof ApiError) return e.errors.length ? e.errors.join(" · ") : e.message;
@@ -143,7 +143,7 @@ export function MetaPanel({
     return (
       <p className="text-xs text-muted-foreground">
         {t("notConfigured", { missing: account.missing.join(", ") })}{" "}
-        <Link href="/settings" className="text-primary underline underline-offset-2">
+        <Link href="/settings" className="text-brand underline underline-offset-2">
           {t("connectLink")}
         </Link>
       </p>
@@ -262,7 +262,7 @@ export function MetaPanel({
               {t("videoTotals", { ...state.video_totals, currency: account.currency ?? "" })}
             </p>
           )}
-          {state.active_ads > 0 && <p className="font-medium text-amber-600">{t("active", { count: state.active_ads })}</p>}
+          {state.active_ads > 0 && <p className="font-medium text-warning">{t("active", { count: state.active_ads })}</p>}
           {(state.rejections ?? []).length > 0 && (
             <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
               <p className="flex items-center gap-2 font-medium text-destructive">
@@ -568,7 +568,7 @@ export function MetaPanel({
           </div>
           {error && <ErrorBox message={error} />}
           {conflict && (
-            <div role="alert" className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <div role="alert" className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
               <p>{conflict.length ? t("conflict.text", { changed: conflict.join(", ") }) : t("conflict.verify")}</p>
               <div className="flex flex-wrap items-center gap-3">
                 <ConfirmButton
@@ -592,7 +592,7 @@ export function MetaPanel({
                 icon={<Rocket aria-hidden />}
               />
             </div>
-            {!valid && <p className="text-xs text-amber-600">{t("missing", { fields: missing.join(", ") })}</p>}
+            {!valid && <p className="text-xs text-warning">{t("missing", { fields: missing.join(", ") })}</p>}
           </div>
         </div>
       )}

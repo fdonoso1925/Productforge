@@ -99,7 +99,7 @@ function PackItem({ item, onChanged }: { item: ImagePackItem; onChanged: () => v
         <p className="font-medium">
           {item.number}. {item.headline}
         </p>
-        {item.own_image && <span className="text-xs text-primary">{t("ownImage")}</span>}
+        {item.own_image && <span className="text-xs text-brand">{t("ownImage")}</span>}
       </div>
       <p className="text-muted-foreground">
         <strong>{t("scene")}:</strong> {item.scene}

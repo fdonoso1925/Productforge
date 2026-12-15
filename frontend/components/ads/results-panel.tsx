@@ -17,7 +17,7 @@ import {
 } from "@/lib/ads";
 import { ApiError, api } from "@/lib/api";
 
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 export function formatMetric(value: number | null, kind: "money" | "percent" | "ratio" | "int"): string {
   if (value === null) return "—";
@@ -168,7 +168,7 @@ export function ResultsPanel({
         {field("revenue", t("revenue"), "0.01")}
       </div>
       {issues.length > 0 && (form.spend || form.impressions || form.clicks) && (
-        <ul className="list-disc rounded-lg bg-amber-500/10 p-3 pl-7 text-sm" aria-live="polite">
+        <ul className="list-disc rounded-lg bg-warning/10 p-3 pl-7 text-sm" aria-live="polite">
           {issues.map((i) => (
             <li key={i}>{t(`issues.${i}`)}</li>
           ))}

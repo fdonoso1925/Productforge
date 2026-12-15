@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmButton } from "@/components/product/confirm-button";
 import { DetailHero } from "@/components/library/detail-hero";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorBox, Loading } from "@/components/wizard/step-nav";
@@ -48,6 +49,7 @@ export function BatchView({ batchId }: { batchId: string }) {
   const tc = useTranslations("common");
   const tm = useTranslations("markets");
   const td = useTranslations("detail");
+  const tst = useTranslations("ads.status");
   const tan = useTranslations("ads.angleNames");
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
@@ -225,7 +227,8 @@ export function BatchView({ batchId }: { batchId: string }) {
           cover={{ seed: batch.id, title: batch.brief.product_name, label: tm(batch.market) }}
           chips={
             <>
-              <Badge variant="secondary">{tm(batch.market)}</Badge>
+              <StatusBadge status={batch.status}>{tst(batch.status)}</StatusBadge>
+              <Badge variant="neutral">{tm(batch.market)}</Badge>
               <span className="text-xs text-muted-foreground">{batch.niche}</span>
             </>
           }
@@ -316,7 +319,7 @@ export function BatchView({ batchId }: { batchId: string }) {
           {batch.parent_batch_id && (
             <p className="text-sm text-muted-foreground">
               {t("duplicatedFrom")}{" "}
-              <Link href={`/ads/${batch.parent_batch_id}`} className="text-primary underline underline-offset-2">
+              <Link href={`/ads/${batch.parent_batch_id}`} className="text-brand underline underline-offset-2">
                 {t("original")}
               </Link>
             </p>
@@ -378,10 +381,10 @@ export function BatchView({ batchId }: { batchId: string }) {
                 {exported && (
                   <div className="flex flex-wrap items-center gap-4 rounded-lg border p-3 text-sm" aria-live="polite">
                     <span>{t("exportReady", { count: exported.images })}</span>
-                    <a href={exported.zip_url} download={exported.zip_name} className="text-primary underline underline-offset-2">
+                    <a href={exported.zip_url} download={exported.zip_name} className="text-brand underline underline-offset-2">
                       {t("downloadZip")}
                     </a>
-                    <a href={exported.csv_url} download className="text-primary underline underline-offset-2">
+                    <a href={exported.csv_url} download className="text-brand underline underline-offset-2">
                       {t("downloadCsv")}
                     </a>
                   </div>
@@ -398,7 +401,7 @@ export function BatchView({ batchId }: { batchId: string }) {
                 <ImportPanel onImported={refresh} />
                 <p className="text-sm text-muted-foreground">
                   {t("steps.resultsHint")}{" "}
-                  <Link href="/results?tab=learning" className="text-primary underline underline-offset-2">
+                  <Link href="/results?tab=learning" className="text-brand underline underline-offset-2">
                     {t("steps.resultsLink")}
                   </Link>
                 </p>

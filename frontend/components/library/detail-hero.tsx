@@ -19,68 +19,65 @@ type Props = {
 };
 
 /**
- * Cabecera de detalle del diseño «Biblioteca nocturna» (1c): volver, portada grande en un panel de
- * vidrio a la izquierda y, a la derecha, etiquetas, título, descripción, cifras, «lo que incluye» y
- * las acciones. Lo demás de cada pantalla (paneles, listas, formularios) va debajo, a todo el ancho.
+ * Cabecera de detalle compacta: volver, miniatura de la portada, etiquetas, título, descripción y
+ * cifras; las acciones arriba a la derecha. «Lo que incluye», si se pasa, va en chips debajo.
+ * El contenido de cada pantalla (visor, paneles) va debajo, a todo el ancho.
  */
 export function DetailHero({ backHref, backLabel, cover, chips, title, description, stats, includes, actions }: Props) {
   return (
-    <section className="flex flex-col gap-5 md:gap-8">
+    <section className="flex flex-col gap-4">
       <Link
         href={backHref}
-        className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+        className="inline-flex w-fit items-center gap-1 rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
       >
         <ChevronLeft className="size-4" aria-hidden />
         {backLabel}
       </Link>
 
-      <div className="grid items-start gap-6 md:gap-10 lg:grid-cols-[minmax(0,340px)_1fr] lg:gap-14">
-        <div className="glass mx-auto w-full max-w-[260px] rounded-3xl p-4 shadow-[0_0_80px_rgb(245_199_107/0.12)] sm:max-w-[300px] md:p-6 lg:max-w-none">
+      <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+        <div className="flex min-w-0 gap-4 md:gap-5">
           <Cover
             seed={cover.seed}
             title={cover.title}
             label={cover.label}
             image={cover.image}
-            size="lg"
-            className="shadow-[0_24px_50px_rgb(3_5_20/0.6)]"
+            size="sm"
+            className="w-20 shrink-0 shadow-pop sm:w-28 [&>span:last-of-type]:text-[11px]"
           />
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-5">
-          {chips && <div className="flex flex-wrap items-center gap-2">{chips}</div>}
-          <h1 className="text-[30px] leading-[1.1] font-semibold md:text-5xl">{title}</h1>
-          {description && <p className="max-w-[620px] text-base leading-relaxed text-muted-foreground md:text-lg">{description}</p>}
-
-          {stats && stats.length > 0 && (
-            <dl className="flex flex-wrap gap-x-9 gap-y-3 text-sm text-muted-foreground">
-              {stats.map((s) => (
-                <div key={s.label}>
-                  <dd className="order-1 font-heading text-lg font-semibold text-foreground">{s.value}</dd>
-                  <dt className="order-2">{s.label}</dt>
-                </div>
-              ))}
-            </dl>
-          )}
-
-          {includes && includes.items.length > 0 && (
-            <div className="glass max-w-[620px] rounded-[20px] p-5 md:p-6">
-              <p className="mb-3.5 font-heading text-[17px] font-semibold">{includes.title}</p>
-              <ul className="flex flex-col gap-3">
-                {includes.items.map((item) => (
-                  <li key={item} className="flex items-center gap-3 text-[15px]">
-                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent">
-                      <Check className="size-3.5 text-lavender" aria-hidden strokeWidth={2.6} />
-                    </span>
-                    <span className="min-w-0">{item}</span>
-                  </li>
+          <div className="flex min-w-0 flex-col gap-2.5">
+            {chips && <div className="flex flex-wrap items-center gap-2">{chips}</div>}
+            <h1 className="text-2xl leading-tight font-semibold md:text-[30px]">{title}</h1>
+            {description && <p className="line-clamp-3 max-w-[680px] text-[15px] leading-relaxed text-muted-foreground">{description}</p>}
+            {stats && stats.length > 0 && (
+              <dl className="flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-muted-foreground">
+                {stats.map((s) => (
+                  <div key={s.label} className="flex items-baseline gap-1.5">
+                    <dd className="order-1 font-semibold text-foreground">{s.value}</dd>
+                    <dt className="order-2">{s.label}</dt>
+                  </div>
                 ))}
-              </ul>
-            </div>
-          )}
-
-          {actions && <div className="flex flex-wrap items-center gap-3.5">{actions}</div>}
+              </dl>
+            )}
+          </div>
         </div>
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
+
+      {includes && includes.items.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{includes.title}</p>
+          <ul className="flex flex-wrap gap-2">
+            {includes.items.map((item) => (
+              <li key={item} className="flex max-w-full items-center gap-1.5 rounded-full border bg-card py-1 pr-3 pl-1.5 text-[13px]">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-success/15">
+                  <Check className="size-3 text-success" aria-hidden strokeWidth={2.6} />
+                </span>
+                <span className="truncate">{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

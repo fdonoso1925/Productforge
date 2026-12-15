@@ -12,7 +12,7 @@ const usd = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 
 
 /** Qué proveedores de fotos están activos hoy y cuánto se gastó (Pixabay es gratis; Gemini cobra). */
 export function ImagesStatus() {
-  const t = useTranslations("ads.images");
+  const t = useTranslations("ads.imagesStatus");
   const [providers, setProviders] = useState<ImageProviderStatus[] | null>(null);
 
   useEffect(() => {

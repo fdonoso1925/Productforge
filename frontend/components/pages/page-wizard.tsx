@@ -17,7 +17,7 @@ import { ModelPanel } from "./model-panel";
 import { PriceFields } from "@/components/price/price-fields";
 import { emptyPrice, forMarket, priceTexts, type PriceInput } from "@/lib/price";
 
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 type ProductOption = { id: string; niche: string; market: Market; outline: { product_name?: string } | null };
 
@@ -137,10 +137,10 @@ export function PageWizard({ productId }: { productId?: string }) {
   );
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-5 py-4 md:py-10">
+    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-5 py-7 md:px-10 md:py-10">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-bold">{t("title")}</h1>
+          <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">{t("title")}</h1>
           <p className="text-sm text-muted-foreground">{t("hint")}</p>
         </div>
         <Link href="/pages" className="text-sm text-muted-foreground hover:underline">

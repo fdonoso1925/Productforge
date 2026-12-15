@@ -148,7 +148,7 @@ export function RemodelPanel({
       <div className="flex flex-col gap-1 text-sm" aria-live="polite">
         {hasChanges ? (
           <>
-            {plan.generate > 0 && <span className="font-medium text-amber-700 dark:text-amber-400">{t("planAi", { count: plan.generate })}</span>}
+            {plan.generate > 0 && <span className="font-medium text-warning">{t("planAi", { count: plan.generate })}</span>}
             {plan.rerender > 0 && <span className="text-muted-foreground">{t("planFree", { count: plan.rerender })}</span>}
           </>
         ) : (

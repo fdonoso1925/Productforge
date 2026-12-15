@@ -6,8 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import type { PolicyStatus } from "@/lib/ads";
 
 const STYLE: Record<PolicyStatus, string> = {
-  green: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  yellow: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  green: "bg-success/15 text-success",
+  yellow: "bg-warning/15 text-warning",
   red: "bg-destructive/10 text-destructive",
 };
 const ICON = { green: CheckCircle2, yellow: AlertTriangle, red: OctagonX } as const;

@@ -7,6 +7,8 @@ import { DetailHero } from "@/components/library/detail-hero";
 import { formatUsd, useAiCost } from "@/lib/ai-cost";
 import { ConfirmButton } from "@/components/product/confirm-button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { useTemplateNames } from "@/lib/template-names";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +21,7 @@ import type { TemplateInfo } from "@/lib/types";
 import { ContentEditor } from "./content-editor";
 
 const POLL_MS = 3000;
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 function message(e: unknown): string {
   if (e instanceof ApiError) return e.errors.length ? e.errors.join(" · ") : e.message;
@@ -41,6 +43,8 @@ export function PageView({ pageId }: { pageId: string }) {
   const ts = useTranslations("pages.similarity");
   const tc = useTranslations("common");
   const td = useTranslations("detail");
+  const tst = useTranslations("pages.status");
+  const templateName = useTemplateNames();
   const tm = useTranslations("markets");
   const locale = useLocale();
   const router = useRouter();
@@ -143,7 +147,8 @@ export function PageView({ pageId }: { pageId: string }) {
         cover={{ seed: page.id, title: page.title, label: tm(page.market) }}
         chips={
           <>
-            <Badge variant="secondary">{tm(page.market)}</Badge>
+            <StatusBadge status={page.status}>{tst(page.status)}</StatusBadge>
+            <Badge variant="neutral">{tm(page.market)}</Badge>
             <Badge variant="outline">
               {page.reference ? t("modeled") : t("original")}
               {page.reference?.source_url ? ` · ${new URL(page.reference.source_url).host}` : ""}
@@ -154,7 +159,7 @@ export function PageView({ pageId }: { pageId: string }) {
         description={page.brief.promise}
         stats={[
           { value: String(page.brief.deliverables.length), label: td("deliverables") },
-          { value: page.template_id, label: td("template") },
+          { value: templateName(page.template_id), label: td("template") },
           ...(aiCost ? [{ value: formatUsd(aiCost), label: td("aiCost") }] : []),
           {
             value: new Intl.DateTimeFormat(locale === "pt" ? "pt-BR" : "es", { dateStyle: "medium" }).format(new Date(page.updated_at)),
@@ -166,7 +171,7 @@ export function PageView({ pageId }: { pageId: string }) {
 
       {error && <ErrorBox message={error} />}
       {notice && (
-        <p role="status" className="text-sm text-emerald-600">
+        <p role="status" className="text-sm text-success">
           {notice}
         </p>
       )}
@@ -191,7 +196,7 @@ export function PageView({ pageId }: { pageId: string }) {
       {level !== "ok" && report && (
         <section
           role="alert"
-          className={`flex flex-col gap-2 rounded-xl border p-4 text-sm ${blocked ? "border-destructive/50 bg-destructive/5" : "border-amber-500/50 bg-amber-500/5"}`}
+          className={`flex flex-col gap-2 rounded-xl border p-4 text-sm ${blocked ? "border-destructive/50 bg-destructive/5" : "border-warning/50 bg-warning/5"}`}
         >
           <h2 className="font-semibold">{ts(`${level}.title`)}</h2>
           <p>{ts(`${level}.text`)}</p>

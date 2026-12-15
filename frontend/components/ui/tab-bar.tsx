@@ -39,7 +39,7 @@ export function TabBar<K extends string>({
   };
 
   return (
-    <div role="tablist" aria-label={label} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 md:mx-0 md:px-0">
+    <div role="tablist" aria-label={label} className="-mx-5 flex gap-1 overflow-x-auto border-b px-5 md:mx-0 md:px-0">
       {items.map((item, i) => {
         const selected = item.key === active;
         return (
@@ -59,14 +59,14 @@ export function TabBar<K extends string>({
               if (e.key === "ArrowRight") move(i, 1);
               if (e.key === "ArrowLeft") move(i, -1);
             }}
-            className={`flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
-              selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary/70"
+            className={`relative -mb-px flex h-11 shrink-0 items-center gap-2 border-b-2 px-3.5 text-sm font-semibold transition-colors duration-200 focus-visible:rounded-t-lg focus-visible:ring-2 focus-visible:ring-ring ${
+              selected ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
             }`}
           >
             {item.step !== undefined && (
               <span
                 className={`grid size-5 place-items-center rounded-full text-[11px] font-bold ${
-                  selected ? "bg-primary-foreground/20" : item.done ? "bg-primary text-primary-foreground" : "bg-muted"
+                  selected ? "bg-gradient-primary text-white" : item.done ? "bg-success/15 text-success" : "bg-muted"
                 }`}
                 aria-hidden
               >
@@ -76,7 +76,7 @@ export function TabBar<K extends string>({
             {item.label}
             {item.done && item.step !== undefined && <span className="sr-only">✓</span>}
             {item.badge && (
-              <span className={`rounded-full px-1.5 text-xs ${selected ? "bg-primary-foreground/20" : "bg-muted"}`}>{item.badge}</span>
+              <span className={`rounded-full px-1.5 text-xs ${selected ? "bg-primary/15 text-brand" : "bg-muted"}`}>{item.badge}</span>
             )}
           </button>
         );

@@ -30,7 +30,7 @@ export function BackendStatus({ labels }: { labels: Labels }) {
       : state.kind === "ok"
         ? labels.ok
         : labels.error.replace("{status}", state.status);
-  const color = state.kind === "ok" ? "bg-emerald-500" : state.kind === "error" ? "bg-destructive" : "bg-muted-foreground";
+  const color = state.kind === "ok" ? "bg-success" : state.kind === "error" ? "bg-destructive" : "bg-muted-foreground";
 
   return (
     <p className="flex items-center gap-2 text-sm">

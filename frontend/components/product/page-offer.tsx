@@ -12,7 +12,7 @@ export function PageOffer({ productId, emphasis }: { productId: string; emphasis
   const t = useTranslations("product.page");
   return (
     <section
-      className={`flex flex-wrap items-center justify-between gap-4 rounded-[20px] bg-card p-4 ${
+      className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-card p-4 ${
         emphasis ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "bg-muted/20"
       }`}
       aria-label={t("title")}
@@ -27,7 +27,7 @@ export function PageOffer({ productId, emphasis }: { productId: string; emphasis
       <Link
         href={`/pages/new?product=${productId}`}
         className={`inline-flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-medium ${
-          emphasis ? "bg-primary text-primary-foreground hover:bg-primary/80" : "border bg-background hover:bg-muted"
+          emphasis ? "bg-gradient-primary text-white shadow-glow hover:brightness-110" : "border bg-card hover:border-primary/50"
         }`}
       >
         {t("cta")}

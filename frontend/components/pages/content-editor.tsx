@@ -51,13 +51,13 @@ export function ContentEditor({
               onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
                 onChange(setLeaf(content, leaf.path, e.target.value)),
               "aria-invalid": copied || undefined,
-              className: copied ? "border-amber-500" : undefined,
+              className: copied ? "border-warning" : undefined,
             };
             return (
               <div key={leaf.path} className="flex flex-col gap-1">
                 <Label htmlFor={id}>{label(leaf.path)}</Label>
                 {leaf.multiline ? <Textarea rows={3} {...common} /> : <Input {...common} />}
-                {copied && <p className="text-xs text-amber-600">{t("similar")}</p>}
+                {copied && <p className="text-xs text-warning">{t("similar")}</p>}
               </div>
             );
           })}

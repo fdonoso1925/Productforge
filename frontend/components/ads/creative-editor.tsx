@@ -28,7 +28,7 @@ function keywords(text: string): string[] {
     .filter(Boolean);
 }
 
-const SELECT_CLASS = "h-11 w-full min-w-0 rounded-[14px] border border-border bg-card px-3 text-sm font-semibold";
+const SELECT_CLASS = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 
 function Counter({ value, max, unit }: { value: number; max: number; unit: "words" | "chars" }) {
   const t = useTranslations("ads.editor");
@@ -218,7 +218,7 @@ export function CreativeEditor({
       </div>
 
       {issues.length > 0 && (
-        <ul className="list-disc rounded-lg bg-amber-500/10 p-3 pl-7 text-sm" aria-live="polite">
+        <ul className="list-disc rounded-lg bg-warning/10 p-3 pl-7 text-sm" aria-live="polite">
           {issues.map((issue) => (
             <li key={issue.key + JSON.stringify(issue.values)}>{t(`issues.${issue.key}`, issue.values ?? {})}</li>
           ))}

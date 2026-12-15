@@ -68,13 +68,13 @@ export function MetaUploadPlan({
                 ? t("summarySplit", { campaigns: plan.campaigns, ads: active.length, images, videos })
                 : t("summary", { images, videos, angles: plan.angles.length })}
           </p>
-          {split && missing > 0 && active.length > 0 && <p className="text-sm text-amber-600">{t("missing", { count: missing, target: plan.target })}</p>}
-          {split && videos === 0 && active.length > 0 && <p className="text-sm text-amber-600">{t("noVideos")}</p>}
+          {split && missing > 0 && active.length > 0 && <p className="text-sm text-warning">{t("missing", { count: missing, target: plan.target })}</p>}
+          {split && videos === 0 && active.length > 0 && <p className="text-sm text-warning">{t("noVideos")}</p>}
         </div>
         <button
           type="button"
           onClick={() => setNonce((n) => n + 1)}
-          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+          className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
         >
           <RefreshCw className="size-3" aria-hidden />
           {t("refresh")}
@@ -132,7 +132,7 @@ function Group({
         <span className="flex items-center gap-2">
           {title}
           {badge && (
-            <span className="flex items-center gap-1 text-xs font-normal text-primary">
+            <span className="flex items-center gap-1 text-xs font-normal text-brand">
               <CheckCircle2 className="size-3.5" aria-hidden />
               {badge}
             </span>
@@ -163,8 +163,8 @@ function Group({
                   {item.ads > 1 && ` · ${t("ads", { count: item.ads })}`}
                 </span>
                 <span className="truncate text-muted-foreground">{item.name}</span>
-                {item.action === "uploaded" && <span className="text-primary">{t("groups.uploaded")}</span>}
-                {item.reason && item.reason !== "reserve" && <span className="text-amber-600">{t(`reasons.${item.reason}`)}</span>}
+                {item.action === "uploaded" && <span className="text-brand">{t("groups.uploaded")}</span>}
+                {item.reason && item.reason !== "reserve" && <span className="text-warning">{t(`reasons.${item.reason}`)}</span>}
               </span>
             </li>
           );
