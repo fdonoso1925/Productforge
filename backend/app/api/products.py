@@ -428,7 +428,7 @@ async def render_hotmart_pair(
         background = bump_preview.bump_background(template, order)
         shown = await bump_product_image(services, product, order)
     if shown is not None:
-        mockup = shown
+        mockup = await with_product(services, product, user_id, order, piece, shown)
     else:
         mockup = await cover_mockup(services, product, user_id, role, order, piece)
     urls: dict[str, str] = {}
@@ -447,6 +447,40 @@ async def render_hotmart_pair(
         await services.storage.upload(path, jpg, "image/jpeg")
         urls[variant] = await services.storage.signed_url(path, SIGNED_URL_SECONDS)
     return urls
+
+
+# Alto del libro del bump respecto de sus páginas, y de la tablet respecto de la ventana de la
+# planilla (que es baja y ancha: la tablet la sobrepasa para que se lea como el producto).
+BUMP_PRODUCT_SHARE = {"book": 0.8, "tablet": 1.35}
+
+
+async def with_product(
+    services, product: dict, user_id: UUID, order: int, piece: dict, shown: Image.Image
+) -> bytes | Image.Image:
+    """El order bump como producto: su libro con lomo (o su tablet, si es una planilla o un mapa)
+    con SU portada, delante de sus páginas reales o de su planilla. Si la portada no se puede
+    dibujar, quedan solo las páginas."""
+    try:
+        cover = await product_cover_png(
+            product,
+            user_id,
+            templates_dir=services.settings.templates_dir,
+            storage=services.storage,
+            images=getattr(services, "ad_images", None),
+            role="order_bump",
+            order=order,
+        )
+        spine = await asyncio.to_thread(
+            book_spine, services.settings.templates_dir, product, piece.get("title")
+        )
+        kind = "tablet" if piece.get("format") in SCREEN_FORMATS else "book"
+        front = await asyncio.to_thread(render_mockup, kind, cover, spine)
+        return await asyncio.to_thread(
+            bump_preview.inside_mockup, shown, front, BUMP_PRODUCT_SHARE[kind]
+        )
+    except Exception:
+        logger.warning("imagen de Hotmart: no se pudo dibujar el producto del order bump %s", order)
+        return shown
 
 
 async def cover_mockup(services, product: dict, user_id: UUID, role: str, order: int, piece: dict):
