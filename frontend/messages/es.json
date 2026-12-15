@@ -1801,7 +1801,9 @@
       "linkInvalid": "Debe empezar con https:// y tener un dominio.",
       "create": "Crear publicaciones",
       "confirm": "Confirmar (usa IA)",
-      "createHint": "Usa IA para escribir. Tarda unos minutos; puedes salir de esta pantalla."
+      "createHint": "Usa IA para escribir. Tarda unos minutos; puedes salir de esta pantalla.",
+      "pickFirst": "Elige un producto arriba para poder crear las publicaciones.",
+      "creating": "Creando… en unos segundos se abre la pantalla de revisión."
     },
     "view": {
       "writing": "La IA está escribiendo las publicaciones…",
