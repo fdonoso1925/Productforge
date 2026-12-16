@@ -358,6 +358,28 @@ class UsageRepo:
         await self._db.insert("ai_usage", row)
 
 
+class CreditRepo:
+    """Saldo y recargas de créditos de la API de Claude que anota el usuario (tabla `ai_credits`).
+
+    La API de Anthropic no informa el saldo: lo que queda lo calcula el frontend restando
+    `ai_usage` desde el último saldo anotado."""
+
+    def __init__(self, db: SupabaseRest) -> None:
+        self._db = db
+
+    async def add(self, user_id: UUID, **row: Any) -> Row:
+        return (await self._db.insert("ai_credits", {"user_id": str(user_id), **row}))[0]
+
+    async def delete(self, credit_id: int, user_id: UUID) -> bool:
+        found = await self._db.select(
+            "ai_credits", id=eq(credit_id), user_id=eq(user_id), select="id"
+        )
+        if not found:
+            return False
+        await self._db.delete("ai_credits", id=eq(credit_id), user_id=eq(user_id))
+        return True
+
+
 class ConnectionRepo:
     """Tokens OAuth cifrados de cada usuario (tabla `storage_connections`, sin policies:
     solo la service role la ve)."""

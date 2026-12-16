@@ -17,6 +17,7 @@ from app.api import (
     catalog,
     content,
     cover,
+    credits,
     drive,
     hotmart,
     integrations,
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
     app.include_router(integrations.router)
     app.include_router(pages.router)
     app.include_router(social.router)
+    app.include_router(credits.router)
 
     @app.exception_handler(CredentialsUnavailable)
     async def credentials_unavailable(_: Request, exc: CredentialsUnavailable) -> JSONResponse:
