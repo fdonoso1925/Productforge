@@ -700,6 +700,34 @@
       "dark": "Escuro",
       "light": "Claro",
       "language": "Idioma da interface"
+    },
+    "credits": {
+      "title": "Créditos da API do Claude",
+      "hint": "A API da Anthropic não informa o saldo. Anote o saldo que aparece no console (Billing) ou cada recarga, e o app desconta o que gasta com IA desde essa data.",
+      "loaded": "Saldo anotado",
+      "spent": "Gasto desde então",
+      "remaining": "Restam",
+      "since": "Desde {date}. Só conta o que este app gasta: se você usa a mesma conta em outro lugar, anote de novo o saldo do console.",
+      "lowWarning": "Está acabando: recarregue créditos para a geração não parar.",
+      "empty": "Você ainda não anotou nenhum saldo. Copie o saldo que o console mostra e salve aqui.",
+      "kind": "O que você vai anotar",
+      "kinds": {
+        "balance": "Saldo atual",
+        "topup": "Recarga"
+      },
+      "kindHints": {
+        "balance": "O que o console mostra agora. Substitui o anterior.",
+        "topup": "Créditos que você comprou. Somam ao saldo."
+      },
+      "amount": "Valor (US$)",
+      "at": "Data e hora",
+      "note": "Nota (opcional)",
+      "notePlaceholder": "Ex.: recarga de dezembro",
+      "console": "Abrir Billing no console",
+      "save": "Salvar",
+      "history": "O que foi anotado",
+      "delete": "Apagar",
+      "confirmDelete": "Confirmar"
     }
   },
   "ads": {
@@ -1602,7 +1630,12 @@
     },
     "social": "Redes sociais",
     "createSocial": "Posts para redes",
-    "createSocialHint": "Imagens, carrosséis e reels para Instagram e Facebook"
+    "createSocialHint": "Imagens, carrosséis e reels para Instagram e Facebook",
+    "creditsLow": "Saldo baixo",
+    "credits": "Créditos",
+    "creditsUsed": "Usado",
+    "creditsLeftLabel": "Restam",
+    "creditsAdd": "Anote seus créditos →"
   },
   "detail": {
     "backHistory": "Voltar ao histórico",
@@ -1801,7 +1834,9 @@
       "linkInvalid": "Deve começar com https:// e ter um domínio.",
       "create": "Criar posts",
       "confirm": "Confirmar (usa IA)",
-      "createHint": "Usa IA para escrever. Leva alguns minutos; você pode sair desta tela."
+      "createHint": "Usa IA para escrever. Leva alguns minutos; você pode sair desta tela.",
+      "pickFirst": "Escolha um produto acima para poder criar os posts.",
+      "creating": "Criando… em alguns segundos abre a tela de revisão."
     },
     "view": {
       "writing": "A IA está escrevendo os posts…",

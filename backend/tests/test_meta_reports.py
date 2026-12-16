@@ -222,6 +222,10 @@ def test_without_the_websites_the_report_still_works() -> None:
         ({"object_story_spec": {"template_data": {"link": "https://dpa.com"}}}, "https://dpa.com"),
         ({"object_url": "https://obj.com"}, "https://obj.com"),
         ({"object_story_spec": {"link_data": {"link": "javascript:alert(1)"}}}, None),
+        (
+            {"asset_feed_spec": {"link_urls": ["raro", {"website_url": "https://ok.com"}]}},
+            "https://ok.com",
+        ),
         ({}, None),
         (None, None),
     ],

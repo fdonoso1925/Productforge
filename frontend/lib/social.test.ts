@@ -60,6 +60,10 @@ describe("avance al publicar", () => {
     expect(overallPercent(post, progress)).toBe(70);
     const failed = { ...post, status: "partial", published: { instagram: { id: "1" }, facebook: { error: "x", step: "upload" } } } as SocialPostRow;
     expect(networkStates(failed, null).map((r) => r.state)).toEqual(["done", "failed"]);
+    const cut = { ...post, status: "partial", published: { instagram: { id: "1" }, facebook: { state: "waiting" } } } as SocialPostRow;
+    expect(networkStates(cut, null).map((r) => r.state)).toEqual(["done", "failed"]);
+    // Nunca aprobada: no hay nada que resumir.
+    expect(networkStates({ ...base, status: "review" } as SocialPostRow, null).map((r) => r.state)).toEqual(["waiting", "waiting"]);
   });
 
   it("no muestra 100 % hasta que termina, ni el avance de otra publicación", () => {

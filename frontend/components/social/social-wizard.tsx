@@ -179,7 +179,9 @@ export function SocialWizard({ productId }: { productId?: string }) {
           disabled={!ready}
           icon={<Sparkles aria-hidden />}
         />
-        <p className="text-xs text-muted-foreground">{t("createHint")}</p>
+        <p className={`text-xs ${!product ? "text-warning" : "text-muted-foreground"}`}>
+          {pending ? t("creating") : !product ? t("pickFirst") : t("createHint")}
+        </p>
       </div>
     </main>
   );

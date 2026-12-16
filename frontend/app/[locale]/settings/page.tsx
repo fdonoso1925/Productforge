@@ -1,5 +1,6 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { AppearanceCard } from "@/components/settings/appearance-card";
+import { CreditsCard } from "@/components/settings/credits-card";
 import { DriveCard, type Outcome } from "@/components/settings/drive-card";
 import { IntegrationsSection } from "@/components/settings/integrations";
 import { SignOutButton } from "../sign-out-button";
@@ -22,6 +23,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
         <p className="mt-1 text-[15px] text-muted-foreground">{t("subtitle")}</p>
       </header>
       <AppearanceCard />
+      <CreditsCard />
       <DriveCard outcome={outcome} />
       <IntegrationsSection />
       <section className="glass flex items-center justify-between gap-4 rounded-2xl p-5">

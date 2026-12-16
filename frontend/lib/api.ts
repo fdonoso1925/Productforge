@@ -1,3 +1,4 @@
+import type { CreditKind } from "@/lib/credits";
 import { env } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
 import type {
@@ -189,6 +190,9 @@ export const api = {
     }),
   regenerateItem: (productId: string, itemId: string) =>
     call<{ job_id: string }>(`/products/${productId}/items/${itemId}/regenerate`, { method: "POST" }),
+  addCredit: (body: { kind: CreditKind; amount_usd: number; at: string | null; note: string | null }) =>
+    call<{ id: number }>("/ai-credits", { method: "POST", body: JSON.stringify(body) }),
+  deleteCredit: (id: number) => call<void>(`/ai-credits/${id}`, { method: "DELETE" }),
   integrations: () => call<Integrations>("/integrations"),
   saveIntegration: (provider: IntegrationProvider, values: Record<string, string>) =>
     call<IntegrationStatus>(`/integrations/${provider}`, { method: "PUT", body: JSON.stringify(values) }),

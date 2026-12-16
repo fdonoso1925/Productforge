@@ -700,6 +700,34 @@
       "dark": "Oscuro",
       "light": "Claro",
       "language": "Idioma de la interfaz"
+    },
+    "credits": {
+      "title": "Créditos de la API de Claude",
+      "hint": "La API de Anthropic no informa el saldo. Anota el saldo que ves en la consola (Billing) o cada recarga, y la app le resta lo que gasta en IA desde esa fecha.",
+      "loaded": "Saldo anotado",
+      "spent": "Gastado desde entonces",
+      "remaining": "Te quedan",
+      "since": "Desde el {date}. Solo cuenta lo que gasta esta app: si usas la misma cuenta en otro lado, vuelve a anotar el saldo de la consola.",
+      "lowWarning": "Queda poco: recarga créditos para que la generación no se corte.",
+      "empty": "Aún no anotas ningún saldo. Copia el saldo que muestra la consola y guárdalo aquí.",
+      "kind": "Qué vas a anotar",
+      "kinds": {
+        "balance": "Saldo actual",
+        "topup": "Recarga"
+      },
+      "kindHints": {
+        "balance": "Lo que muestra la consola ahora. Reemplaza lo anterior.",
+        "topup": "Créditos que compraste. Se suman al saldo."
+      },
+      "amount": "Monto (US$)",
+      "at": "Fecha y hora",
+      "note": "Nota (opcional)",
+      "notePlaceholder": "Ej.: recarga de diciembre",
+      "console": "Abrir Billing en la consola",
+      "save": "Guardar",
+      "history": "Lo anotado",
+      "delete": "Borrar",
+      "confirmDelete": "Confirmar"
     }
   },
   "ads": {
@@ -1602,7 +1630,12 @@
     },
     "social": "Redes sociales",
     "createSocial": "Publicaciones para redes",
-    "createSocialHint": "Imágenes, carruseles y reels para Instagram y Facebook"
+    "createSocialHint": "Imágenes, carruseles y reels para Instagram y Facebook",
+    "creditsLow": "Saldo bajo",
+    "credits": "Créditos",
+    "creditsUsed": "Usado",
+    "creditsLeftLabel": "Quedan",
+    "creditsAdd": "Anota tus créditos →"
   },
   "detail": {
     "backHistory": "Volver al historial",
@@ -1801,7 +1834,9 @@
       "linkInvalid": "Debe empezar con https:// y tener un dominio.",
       "create": "Crear publicaciones",
       "confirm": "Confirmar (usa IA)",
-      "createHint": "Usa IA para escribir. Tarda unos minutos; puedes salir de esta pantalla."
+      "createHint": "Usa IA para escribir. Tarda unos minutos; puedes salir de esta pantalla.",
+      "pickFirst": "Elige un producto arriba para poder crear las publicaciones.",
+      "creating": "Creando… en unos segundos se abre la pantalla de revisión."
     },
     "view": {
       "writing": "La IA está escribiendo las publicaciones…",

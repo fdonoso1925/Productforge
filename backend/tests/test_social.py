@@ -725,3 +725,25 @@ def test_a_broken_progress_callback_never_stops_publishing() -> None:
 
     pub.on_progress = broken
     assert asyncio.run(pub.facebook(media("image"))).id == "PAGE_POST"
+
+
+def test_an_interrupted_publish_marks_the_waiting_network_as_failed() -> None:
+    from app.worker import fail_social
+
+    world = SocialWorld([ImagePosts(posts=[image_post()])], FakePublisher())
+    world.create(image=1)
+    post = next(iter(world.posts.rows.values()))
+    post.update(
+        status="publishing",
+        published={"instagram": {"id": "1"}, "facebook": {"state": "waiting"}},
+    )
+    job = {
+        "kind": "social_publish",
+        "payload": {"post_id": post["id"]},
+        "progress": {"step": "upload"},
+    }
+    asyncio.run(fail_social(world.services, job, RuntimeError("worker reiniciado")))
+    assert post["status"] == "partial"
+    assert post["published"]["instagram"] == {"id": "1"}
+    assert post["published"]["facebook"]["step"] == "upload"
+    assert post["published"]["facebook"]["error"]

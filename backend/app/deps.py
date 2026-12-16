@@ -31,6 +31,7 @@ from app.content.engines import ContentService, EngineConfig
 from app.content.prompts import PromptLibrary
 from app.db.supabase import (
     ConnectionRepo,
+    CreditRepo,
     FileRepo,
     ItemRepo,
     JobRepo,
@@ -86,6 +87,7 @@ class Services:
     social_sets: SocialSetRepo | None = None
     social_posts: SocialPostRepo | None = None
     social_service: SocialService | None = None
+    credits: CreditRepo | None = None
 
     def social_deps(self) -> SocialDeps:
         async def publisher(user_id: UUID) -> SocialPublisher | None:
@@ -231,6 +233,7 @@ def build_services(settings: Settings) -> Services:
         social_sets=SocialSetRepo(db),
         social_posts=SocialPostRepo(db),
         social_service=SocialService(content),
+        credits=CreditRepo(db),
     )
 
 

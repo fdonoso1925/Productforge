@@ -24,7 +24,7 @@ import { cn } from "cn";
 import { Tip } from "@/components/ui/tooltip";
 import { Link, usePathname } from "@/i18n/navigation";
 import { formatUsd } from "@/lib/ai-cost";
-import { createClient } from "@/lib/supabase/client";
+import { spentSince, useCredits } from "@/lib/credits";
 import { getCollapsed, setCollapsed, subscribePrefs } from "@/lib/theme";
 import { UserMenu } from "./user-menu";
 
@@ -187,23 +187,19 @@ export function SidebarContent({ collapsible }: { collapsible: boolean }) {
   );
 }
 
-/** Costo de IA del mes en curso (lectura con RLS de `ai_usage`). Es visibilidad, no una cuota. */
+/** Costo de IA del mes en curso (sumado en la base con RLS) y, si el usuario anotó su saldo en
+ * Ajustes, lo que le queda de créditos. Es visibilidad, no una cuota. */
 function UsageCard({ collapsible }: { collapsible: boolean }) {
   const t = useTranslations("shell");
   const [cost, setCost] = useState<number | null>(null);
+  const { summary } = useCredits();
   useEffect(() => {
     let alive = true;
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-    void createClient()
-      .from("ai_usage")
-      .select("cost_usd")
-      .gte("created_at", start)
-      .limit(5000)
-      .then(({ data, error }) => {
-        if (!alive || error || !data) return;
-        setCost(data.reduce((sum, r) => sum + Number(r.cost_usd || 0), 0));
-      });
+    void spentSince(start).then((value) => {
+      if (alive && value !== null) setCost(value);
+    });
     return () => {
       alive = false;
     };
@@ -217,6 +213,37 @@ function UsageCard({ collapsible }: { collapsible: boolean }) {
       </p>
       <p className="mt-1 font-heading text-lg font-semibold tabular-nums">{formatUsd(cost)}</p>
       <p className="text-xs text-muted-foreground">{t("usageHint")}</p>
+      {summary ? (
+        <Link href="/settings" className="mt-2 flex flex-col gap-1.5 border-t pt-2 text-xs hover:opacity-90">
+          <span className="flex justify-between gap-2 text-muted-foreground">
+            {t("credits")}
+            <span className="tabular-nums text-foreground">{formatUsd(summary.loaded)}</span>
+          </span>
+          <span className="flex justify-between gap-2 text-muted-foreground">
+            {t("creditsUsed")}
+            <span className="tabular-nums text-foreground">− {formatUsd(summary.spent)}</span>
+          </span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <span
+              className={cn("block h-full rounded-full", summary.low ? "bg-warning" : "bg-success")}
+              style={{ width: `${summary.left * 100}%` }}
+            />
+          </span>
+          <span
+            className={cn(
+              "flex justify-between gap-2 font-semibold",
+              summary.low ? "text-warning" : "text-success",
+            )}
+          >
+            {summary.low ? t("creditsLow") : t("creditsLeftLabel")}
+            <span className="tabular-nums">{formatUsd(summary.remaining)}</span>
+          </span>
+        </Link>
+      ) : (
+        <Link href="/settings" className="mt-2 block border-t pt-2 text-xs font-semibold text-brand hover:underline">
+          {t("creditsAdd")}
+        </Link>
+      )}
     </div>
   );
 }
