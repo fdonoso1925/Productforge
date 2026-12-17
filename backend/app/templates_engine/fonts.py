@@ -26,9 +26,9 @@ def font_path(fonts_dir: Path, family: str, weight: int) -> Path:
 
 
 # Fuentes que no vienen de una plantilla: las usan las hojas imprimibles en todas.
-# Andika (SIL) tiene las letras de alfabetización (a y g de un piso); Noto Emoji son
-# pictogramas de línea, monocromos, que además se pueden pintar.
-EXTRA_FONTS: dict[str, set[int]] = {"Andika": {400, 700}, "Noto Emoji": {400}}
+# Noto Emoji son pictogramas de línea, monocromos, que además se pueden pintar. (Las letras para
+# repasar no usan fuente: son trazos Hershey, ver generators/strokes.py.)
+EXTRA_FONTS: dict[str, set[int]] = {"Noto Emoji": {400}}
 
 
 def required_fonts(templates_dir: Path) -> dict[str, set[int]]:

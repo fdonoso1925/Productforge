@@ -390,8 +390,9 @@ def test_tracing_draws_glyphs_not_text() -> None:
     from app.generators.glyphs import trace_svg
 
     svg = trace_svg("<b>uva</b>", FONTS, "#C2410C")
-    assert "<b>" not in svg and "uva" not in svg  # solo contornos de glifos
-    assert svg.count('fill="#C2410C"') >= 3  # la palabra modelo, en tinta
+    assert "<b>" not in svg and "uva" not in svg  # solo trazos, nunca texto
+    assert svg.count('stroke="#C2410C"') >= 3  # la palabra modelo, en tinta
+    assert 'fill="#C2410C"' not in svg  # trazo único: líneas, no contornos rellenos
     assert "stroke-dasharray" in svg  # las repeticiones, en puntos
 
 
@@ -462,3 +463,32 @@ def test_a_26_row_table_fits_one_page() -> None:
     n = len(content.pages)
     doc = html_to_document(render_html(content, template, ctx, {n: 3}), template.base_dir)
     assert n not in overflowing(doc)
+
+
+def test_school_stroke_order_and_direction() -> None:
+    from app.generators.strokes import letter
+
+    strokes, _ = letter("a")
+    assert len(strokes[0]) > 2 and len(strokes[-1]) == 2  # primero la panza, después el palito
+    (_, y0), (_, y1) = strokes[-1]
+    assert y0 < y1  # el palito, de arriba hacia abajo
+    for s in letter("E")[0]:
+        if len(s) == 2 and abs(s[1][1] - s[0][1]) < 0.1:
+            assert s[0][0] < s[1][0]  # las barras, de izquierda a derecha
+
+
+def test_accented_capitals_are_composed() -> None:
+    from app.generators.strokes import letter
+
+    assert len(letter("Ã")[0]) == len(letter("A")[0]) + 1
+    assert len(letter("Ç")[0]) == len(letter("C")[0]) + 1
+    assert letter("✿")[0] == []  # lo que no es letra no se dibuja
+
+
+def test_single_letters_get_start_dots_and_arrows_words_only_dots() -> None:
+    from app.generators.glyphs import START, trace_svg
+
+    letters = trace_svg("D d", FONTS, "#C2410C")
+    word = trace_svg("DADO", FONTS, "#C2410C")
+    assert f'fill="{START}"' in letters and f'stroke="{START}"' in letters  # punto + flecha
+    assert f'fill="{START}"' in word and f'stroke="{START}"' not in word  # solo el punto
