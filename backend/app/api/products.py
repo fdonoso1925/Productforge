@@ -11,6 +11,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from app.auth import CurrentUser, get_current_user
+from app.brand import load_brand
 from app.content import rules
 from app.content.schemas import Format, Market, PackageOutline, PackageRequest
 from app.db.supabase import NotFound
@@ -21,7 +22,7 @@ from app.generators.cover import (
     image_exists,
     stored_spec,
 )
-from app.generators.hotmart_image import BUMP_SIZE, render_hotmart_image
+from app.generators.hotmart_image import BUMP_SIZE, render_hotmart_image, render_scene
 from app.generators.hotmart_image import SIZE as HOTMART_SIZE
 from app.generators.hotmart_text import bump_description
 from app.generators.mockups import MOCKUP_KINDS, render_mockup
@@ -29,9 +30,10 @@ from app.pipeline.generate import package_request
 from app.pipeline.package import review_path
 from app.pipeline.product_cover import book_spine, product_cover_png
 from app.pipeline.remodel import apply_formats, plan_remodel
+from app.pipeline.scene_photos import scene_photo
 from app.security import ai_rate_limit, work_rate_limit
 from app.templates_engine.model import list_templates, load_template
-from app.video.style import fonts_from
+from app.video.style import fonts_from, palette_from
 
 logger = logging.getLogger("productforge.products")
 router = APIRouter(prefix="/products")
@@ -284,7 +286,15 @@ async def duplicate_to_market(
 
 
 class MockupsResponse(BaseModel):
-    urls: dict[str, str]  # tipo de mockup → URL firmada del PNG transparente
+    # «book», «tablet»… → PNG transparente · «book-scene»… → JPEG del mockup en una escena real
+    urls: dict[str, str]
+
+
+def mockup_paths(user_id: UUID | str, product_id: UUID | str) -> dict[str, str]:
+    base = f"{user_id}/{product_id}/mockups"
+    paths = {f"{base}/{kind}.png": kind for kind in MOCKUP_KINDS}
+    paths |= {f"{base}/{kind}-scene.jpg": f"{kind}-scene" for kind in MOCKUP_KINDS}
+    return paths
 
 
 async def main_cover_png(services, product: dict, user_id: UUID) -> bytes:
@@ -318,26 +328,41 @@ async def piece_reviews(product_id: UUID, user: User, services: ServicesDep) -> 
 async def saved_mockups(product_id: UUID, user: User, services: ServicesDep) -> MockupsResponse:
     """Los mockups ya creados (vacío si nunca se crearon), para verlos sin redibujarlos."""
     await owned_product(services, product_id, user)
-    paths = {f"{user.id}/{product_id}/mockups/{kind}.png": kind for kind in MOCKUP_KINDS}
+    paths = mockup_paths(user.id, product_id)
     found = await services.storage.existing_signed_urls(list(paths), SIGNED_URL_SECONDS)
     return MockupsResponse(urls={paths[p]: url for p, url in found.items()})
 
 
 @router.post("/{product_id}/mockups", dependencies=[Depends(work_rate_limit)])
 async def make_mockups(product_id: UUID, user: User, services: ServicesDep) -> MockupsResponse:
-    """Mockups de la portada (libro, tablet, celular y pack) como PNG transparentes para usar en
-    anuncios, redes o la página de ventas. Sin IA: se dibujan con la portada real del producto."""
+    """Mockups de la portada (libro, tablet, celular y pack) como PNG transparentes y, si hay foto
+    del tema, también puestos en una escena real (JPEG con la marca de agua). Sin IA: se dibujan
+    con la portada real del producto; la foto viene de Pixabay (gratis)."""
     product = await owned_product(services, product_id, user)
     if not product.get("outline"):
         raise unprocessable("el producto aún no tiene portada")
     cover = await main_cover_png(services, product, user.id)
     spine = await asyncio.to_thread(book_spine, services.settings.templates_dir, product)
+    photo = await scene_photo(services, product, user.id, key="mockups")
+    brand = await load_brand(services.storage, user.id) if photo else None
+    template = await asyncio.to_thread(
+        load_template, services.settings.templates_dir, product["template_id"]
+    )
+    base = f"{user.id}/{product_id}/mockups"
     urls: dict[str, str] = {}
     for kind in MOCKUP_KINDS:
         png = await asyncio.to_thread(render_mockup, kind, cover, spine)
-        path = f"{user.id}/{product_id}/mockups/{kind}.png"
+        path = f"{base}/{kind}.png"
         await services.storage.upload(path, png, "image/png")
         urls[kind] = await services.storage.signed_url(path, SIGNED_URL_SECONDS)
+        if photo is None:
+            continue
+        jpg = await asyncio.to_thread(
+            render_scene, png, photo, palette_from(template).bg, brand=brand
+        )
+        scene_path = f"{base}/{kind}-scene.jpg"
+        await services.storage.upload(scene_path, jpg, "image/jpeg")
+        urls[f"{kind}-scene"] = await services.storage.signed_url(scene_path, SIGNED_URL_SECONDS)
     return MockupsResponse(urls=urls)
 
 
@@ -431,6 +456,10 @@ async def render_hotmart_pair(
         mockup = await with_product(services, product, user_id, order, piece, shown)
     else:
         mockup = await cover_mockup(services, product, user_id, role, order, piece)
+    photo = await scene_photo(
+        services, product, user_id, key="main" if role == "main" else prefix, role=role, order=order
+    )
+    brand = await load_brand(services.storage, user_id)
     urls: dict[str, str] = {}
     for variant in VARIANTS:
         jpg = await asyncio.to_thread(
@@ -442,6 +471,8 @@ async def render_hotmart_pair(
             with_title=variant == "title",
             background=background,
             size=BUMP_SIZE if role == "order_bump" else HOTMART_SIZE,
+            photo=photo,
+            brand=brand,
         )
         path = hotmart_path(user_id, product["id"], prefix, variant)
         await services.storage.upload(path, jpg, "image/jpeg")

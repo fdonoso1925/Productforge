@@ -17,6 +17,7 @@ from app.ads import rules as ad_rules
 from app.ads.images.base import ImageRequest
 from app.ads.jobs import BatchCover, batch_cover, compose_png
 from app.ads.schemas import AdBrief, ImageCopy
+from app.brand import load_brand, watermark_bytes
 from app.social.rules import as_draft
 from app.social.schemas import CarouselPost, ImagePost, ReelPost
 from app.templates_engine.model import Template
@@ -146,6 +147,14 @@ async def compose_post(
     user_id = UUID(social_set["user_id"])
     folder = post_dir(social_set["user_id"], social_set["id"], post_id)
     sale = post.purpose == "sale"
+    brand = await load_brand(deps.storage, user_id)
+    spec = deps.renderer.ratios[FEED_RATIO]
+    safe = (spec.safe_sides, spec.safe_top, spec.safe_sides, spec.safe_bottom)
+
+    def mark(jpeg: bytes) -> bytes:
+        """La marca guardada en Ajustes, chica y en la esquina más tranquila."""
+        return watermark_bytes(jpeg, brand, "JPEG", safe=safe)
+
     if kind == "image":
         bg = await photo(deps.images, user_id, post, brief, "4:5")
         jpeg = await asyncio.to_thread(
@@ -153,7 +162,7 @@ async def compose_post(
             brief=brief, cover=cover, bg=bg, sale=sale,
         )  # fmt: skip
         path = f"{folder}/image.jpg"
-        await deps.storage.upload(path, jpeg, JPEG)
+        await deps.storage.upload(path, await asyncio.to_thread(mark, jpeg), JPEG)
         return {"images": [path]}
     if kind == "carousel":
         bg = await photo(deps.images, user_id, post, brief, "4:5")
@@ -166,7 +175,7 @@ async def compose_post(
                 cover=cover, bg=bg, sale=sale and last,
             )  # fmt: skip
             path = f"{folder}/slide-{i + 1}.jpg"
-            await deps.storage.upload(path, jpeg, JPEG)
+            await deps.storage.upload(path, await asyncio.to_thread(mark, jpeg), JPEG)
             paths.append(path)
         return {"images": paths}
     assert isinstance(post, ReelPost)

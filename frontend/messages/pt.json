@@ -433,7 +433,7 @@
     },
     "mockups": {
       "title": "Mockups da capa",
-      "hint": "Sua capa em um livro, um tablet, um celular e um pacote digital, em PNG com fundo transparente, para anúncios, redes e a página de vendas.",
+      "hint": "Sua capa em um livro, um tablet, um celular e um pacote digital: em uma cena real com uma foto do tema (com a sua marca) e também em PNG com fundo transparente para montar.",
       "cta": "Criar mockups",
       "remake": "Criar de novo",
       "making": "Desenhando mockups…",
@@ -443,11 +443,13 @@
         "tablet": "Tablet",
         "phone": "Celular",
         "bundle": "Pacote digital"
-      }
+      },
+      "scenes": "Em uma cena real",
+      "transparent": "Com fundo transparente"
     },
     "hotmartImage": {
       "title": "Imagem para a Hotmart",
-      "hint": "A imagem quadrada do produto para cadastrar na Hotmart: o pack com a sua capa e as cores do modelo, com o nome ou sem ele. Sem selos, preços nem promessas.",
+      "hint": "A imagem quadrada do produto para cadastrar na Hotmart: o pack com a sua capa sobre uma foto do tema, com as cores do modelo e a sua marca, com o nome ou sem ele. Sem selos, preços nem promessas.",
       "cta": "Criar imagem para a Hotmart",
       "remake": "Criar de novo",
       "making": "Desenhando a imagem…",
@@ -731,6 +733,23 @@
       "history": "O que foi anotado",
       "delete": "Apagar",
       "confirmDelete": "Confirmar"
+    },
+    "brand": {
+      "title": "Sua marca",
+      "hint": "Seu logo e o nome da sua marca entram pequenos, como marca d'água, no canto mais livre das imagens que o app cria: Hotmart, order bumps, mockups em cena, anúncios e publicações. Nunca nos PDFs do produto.",
+      "name": "Nome da marca",
+      "namePlaceholder": "Ex.: InfoDigital Hub",
+      "logo": "Logo",
+      "logoHint": "JPG, PNG ou WebP com pelo menos 120 px. Se tiver fundo branco, ele é removido sozinho.",
+      "upload": "Enviar logo",
+      "replace": "Trocar logo",
+      "remove": "Remover logo",
+      "uploading": "Enviando…",
+      "watermark": "Colocar a marca d'água nas imagens",
+      "save": "Salvar",
+      "saved": "Salvo",
+      "preview": "Assim vai ficar",
+      "appliesNext": "Vale para as imagens que você criar daqui em diante; crie de novo as anteriores para que a levem."
     }
   },
   "ads": {

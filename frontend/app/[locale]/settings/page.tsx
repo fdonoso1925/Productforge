@@ -1,5 +1,6 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { AppearanceCard } from "@/components/settings/appearance-card";
+import { BrandCard } from "@/components/settings/brand-card";
 import { CreditsCard } from "@/components/settings/credits-card";
 import { DriveCard, type Outcome } from "@/components/settings/drive-card";
 import { IntegrationsSection } from "@/components/settings/integrations";
@@ -23,6 +24,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
         <p className="mt-1 text-[15px] text-muted-foreground">{t("subtitle")}</p>
       </header>
       <AppearanceCard />
+      <BrandCard />
       <CreditsCard />
       <DriveCard outcome={outcome} />
       <IntegrationsSection />

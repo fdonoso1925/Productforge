@@ -366,11 +366,31 @@ def test_button_text_is_readable_on_any_accent() -> None:
 # ───────────────────────────── servicio de IA ─────────────────────────────
 
 
+def as_calls(responses) -> list:
+    """La IA responde la página en dos llamadas: los textos (`PageDraft`, una por intento) y
+    después las fotos y la infografía (`PageMedia`, de la última versión). Los tests arman
+    `PageContent` enteros."""
+    from app.pages.schemas import PageDraft, PageMedia
+
+    out, media = [], None
+    for response in responses:
+        if not isinstance(response, PageContent):
+            out.append(response)
+            continue
+        out.append(PageDraft.model_construct(**dict(response)))
+        media = PageMedia.model_construct(
+            hero_photo=response.hero_photo,
+            problem_photo=response.problem_photo,
+            solution_visual=response.solution_visual,
+        )
+    return [*out, media] if media is not None else out
+
+
 def make_service(responses) -> tuple[PageService, SimpleNamespace]:
     from app.content.prompts import PromptLibrary
     from tests.fakes import FakeLLM
 
-    llm = FakeLLM(list(responses))
+    llm = FakeLLM(as_calls(responses))
     cs = ContentService(
         llm=llm,
         prompts=PromptLibrary(SETTINGS.prompts_dir),
@@ -428,7 +448,7 @@ def test_write_feeds_back_a_copied_text_and_the_final_attempt_reports_instead_of
     result, report = asyncio.run(
         service.write(user_id=uuid4(), brief=brief(), proofs=[], reference=ref, known=known)
     )
-    assert report.level == "ok" and len(llm.calls) == 2
+    assert report.level == "ok" and len(llm.calls) == 3  # 2 intentos de texto + las imágenes
     assert "se parece demasiado" in llm.calls[1].user  # el parecido volvió como feedback
 
     # si la IA sigue copiando, el último intento no se rechaza: llega con su informe «block»
@@ -436,7 +456,7 @@ def test_write_feeds_back_a_copied_text_and_the_final_attempt_reports_instead_of
     result, report = asyncio.run(
         service.write(user_id=uuid4(), brief=brief(), proofs=[], reference=ref, known=known)
     )
-    assert report.level == "block" and len(llm.calls) == 3
+    assert report.level == "block" and len(llm.calls) == 4
 
 
 def test_write_rejects_invented_guarantees_even_without_a_model_page() -> None:
@@ -852,3 +872,36 @@ def test_the_lovable_endpoint_gives_the_prompt_but_nothing_from_the_model_page()
     assert w.client.get(f"/pages/{page_id}/lovable").status_code == 409
     fresh = pages_world([])
     assert fresh.client.get(f"/pages/{uuid4()}/lovable").status_code == 404
+
+
+def test_the_ai_schema_has_no_optional_fields():
+    """Con campos opcionales la API rechazó la página («compiled grammar is too large»)."""
+    from app.pages.schemas import PageDraft, PageMedia
+
+    def walk(node):
+        if isinstance(node, dict):
+            assert "anyOf" not in node and "default" not in node, node
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(PageDraft.model_json_schema())
+    walk(PageMedia.model_json_schema())
+
+
+def test_the_page_photos_and_infographic_come_in_a_second_short_call() -> None:
+    service, llm = make_service([content()])
+    result, _ = asyncio.run(service.write(user_id=uuid4(), brief=brief(), proofs=[]))
+    assert len(llm.calls) == 2
+    assert llm.calls[1].schema.__name__ == "PageMedia"
+    assert "Método Cajón Único" in llm.calls[1].user  # ve la página ya escrita
+    assert result.problem_photo is not None and result.solution_visual is not None
+
+
+def test_without_photos_the_page_still_comes_out() -> None:
+    service, llm = make_service([content()])
+    llm.responses[-1] = RuntimeError("la API no respondió")  # falla la llamada de las imágenes
+    result, _ = asyncio.run(service.write(user_id=uuid4(), brief=brief(), proofs=[]))
+    assert result.hero.headline and result.problem_photo is None

@@ -174,6 +174,8 @@ class PixabayProvider:
             for h in hits:
                 if h.get("id") in seen or not trusted_image_url(h.get("largeImageURL")):
                     continue
+                if str(h.get("id")) in request.exclude:
+                    continue
                 if request.sensitive and self.has_people(h):
                     continue
                 if not fits_aspect(h, request.aspect):

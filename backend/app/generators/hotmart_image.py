@@ -4,19 +4,22 @@ Hotmart pide «JPG, PNG o GIF (máximo de 5 MB)» para la imagen del producto (C
 «Como cadastrar meu produto na Hotmart?») y la muestra cuadrada en la vitrina y en el checkout.
 Sale a 1200×1200 en JPEG (nítida y muy por debajo del tope).
 
-Solo Pillow y datos del producto: fondo con el color de la marca (degradado y halo suave), el
-mockup «pack» (libro + tablet + celular) dibujado con la portada del paquete y, opcional, el
-título. Sin sellos, estrellas, precios, descuentos ni promesas: nada que el usuario no haya dado
-y nada que Hotmart pueda leer como engañoso. El texto se mide con la tipografía real y se achica
-o se corta con «…» para que nunca se salga.
+Solo Pillow y datos del producto: de fondo una FOTO del tema (personas, aulas, escritorios…,
+de Pixabay) bajo un velo del color de la marca, o, sin foto, un degradado de ese color; el mockup
+«pack» (libro + tablet + celular) dibujado con la portada del paquete y, opcional, el título. Con
+marca guardada en Ajustes, su logo y su nombre van chicos en la esquina más tranquila. Sin
+sellos, estrellas, precios, descuentos ni promesas: nada que el usuario no haya dado y nada que
+Hotmart pueda leer como engañoso. El texto se mide con la tipografía real y se achica o se corta
+con «…» para que nunca se salga.
 """
 
 from io import BytesIO
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+from app.brand import Brand, apply_watermark
 from app.generators.bump_preview import text_on
-from app.generators.cover_image import hex_rgb
+from app.generators.cover_image import contrast, hex_rgb, luminance
 from app.templates_engine.model import Template
 from app.video.style import VideoFonts, mix, palette_from
 
@@ -89,6 +92,47 @@ def _background(base: str) -> Image.Image:
     return Image.composite(light, image, glow)
 
 
+WHITE = "#FFFFFF"
+PHOTO_BLUR = 3  # la foto queda apenas desenfocada: profundidad de campo, el producto manda
+
+
+def veil_color(base: str) -> str:
+    """El color de marca oscurecido hasta que el blanco se lea sobre él (contraste ≥ 4,5)."""
+    for amount in (0.45, 0.55, 0.65, 0.75, 0.85):
+        color = mix(base, "#000000", amount)
+        if contrast(luminance(hex_rgb(WHITE)), luminance(hex_rgb(color))) >= 4.5:
+            return color
+    return mix(base, "#000000", 0.9)
+
+
+def _ramp(stops: list[tuple[float, float]]) -> Image.Image:
+    """Máscara vertical (L, SIZE×SIZE) que interpola la opacidad entre (y relativa, opacidad)."""
+    column = Image.new("L", (1, SIZE))
+    for y in range(SIZE):
+        t = y / (SIZE - 1)
+        for (t0, a0), (t1, a1) in zip(stops, stops[1:], strict=False):
+            if t0 <= t <= t1:
+                k = 0 if t1 == t0 else (t - t0) / (t1 - t0)
+                column.putpixel((0, y), round(255 * (a0 + (a1 - a0) * k)))
+                break
+    return column.resize((SIZE, SIZE))
+
+
+def photo_background(photo: bytes, base: str, *, title_bottom: int | None) -> Image.Image:
+    """La foto del tema a sangre, apenas desenfocada, bajo un velo del color de la marca: denso
+    donde va el título (el texto blanco se lee), suave en el medio (la foto se ve viva) y un poco
+    más denso abajo (piso para el producto)."""
+    image = ImageOps.fit(Image.open(BytesIO(photo)).convert("RGB"), (SIZE, SIZE))
+    image = image.filter(ImageFilter.GaussianBlur(PHOTO_BLUR))
+    if title_bottom is not None:
+        top = min(0.6, title_bottom / SIZE)
+        stops = [(0.0, 0.9), (top, 0.86), (min(1.0, top + 0.2), 0.36), (0.8, 0.36), (1.0, 0.6)]
+    else:
+        stops = [(0.0, 0.42), (0.35, 0.28), (0.8, 0.3), (1.0, 0.55)]
+    veil = Image.new("RGB", (SIZE, SIZE), hex_rgb(veil_color(base)))
+    return Image.composite(veil, image, _ramp(stops))
+
+
 def _fit(product: Image.Image, box: tuple[int, int]) -> Image.Image:
     scale = min(box[0] / product.width, box[1] / product.height)
     size = (max(1, round(product.width * scale)), max(1, round(product.height * scale)))
@@ -104,19 +148,34 @@ def render_hotmart_image(
     with_title: bool = True,
     background: str | None = None,
     size: int = SIZE,
+    photo: bytes | None = None,
+    brand: Brand | None = None,
 ) -> bytes:
-    """JPEG 1200×1200: fondo de marca + el producto (pack, páginas o planilla) + título arriba si
-    `with_title`. `background` cambia el color de fondo (los order bumps usan otro que el
-    principal); el título siempre se elige legible sobre él."""
+    """JPEG 1200×1200: fondo (foto del tema bajo un velo de la marca, o el color de marca) + el
+    producto (pack, páginas o planilla) + título arriba si `with_title` + la marca de agua.
+    `background` cambia el color (los order bumps usan otro que el principal); el título siempre
+    se elige legible sobre él."""
     palette = palette_from(template)
     bg = background or palette.bg
     text_color = palette.text if background is None else text_on(bg, palette.text)
-    image = _background(bg)
+    show_title = with_title and bool(title.strip())
+    lines: list[str] = []
+    font = None
+    if show_title:
+        font, lines = fit_title(title, fonts)
+    line_height = round(font.size * 1.12) if font else 0
+    title_bottom = 96 + len(lines) * line_height + 20 if show_title else None
+    if photo is not None:
+        try:
+            image = photo_background(photo, bg, title_bottom=title_bottom)
+            text_color = WHITE
+        except Exception:  # foto ilegible: el fondo de color de siempre
+            image = _background(bg)
+    else:
+        image = _background(bg)
     draw = ImageDraw.Draw(image)
     top = 96
-    if with_title and title.strip():
-        font, lines = fit_title(title, fonts)
-        line_height = round(font.size * 1.12)
+    if show_title and font is not None:
         for i, line in enumerate(lines):
             width = draw.textlength(line, font=font)
             draw.text(((SIZE - width) / 2, top + i * line_height), line, font=font, fill=text_color)
@@ -134,8 +193,47 @@ def render_hotmart_image(
     x = (SIZE - product.width) // 2
     y = top + (box[1] - product.height) // 2
     image.paste(product, (x, y), product)
+    image = apply_watermark(image, brand)
     if size != SIZE:  # se dibuja siempre a 1200 y se reduce: misma composición, más nítida
         image = image.resize((size, size), Image.Resampling.LANCZOS)
+    out = BytesIO()
+    image.save(out, "JPEG", quality=QUALITY, optimize=True, progressive=True)
+    return out.getvalue()
+
+
+def render_scene(
+    product_png: bytes | Image.Image,
+    photo: bytes,
+    base: str,
+    *,
+    brand: Brand | None = None,
+    share: float = 0.8,
+) -> bytes:
+    """El mockup puesto en una escena real (JPEG 1200×1200): la foto del tema desenfocada bajo un
+    velo suave de la marca y el producto grande al centro, con su sombra. Para redes, anuncios y
+    la página: se ve como una foto de producto y no como un recorte sobre un color."""
+    image = photo_background(photo, base, title_bottom=None)
+    product = (
+        product_png.convert("RGBA")
+        if isinstance(product_png, Image.Image)
+        else Image.open(BytesIO(product_png)).convert("RGBA")
+    )
+    bbox = product.getchannel("A").getbbox()
+    if bbox:
+        product = product.crop(bbox)
+    product = _fit(product, (round(SIZE * share), round(SIZE * share)))
+    x = (SIZE - product.width) // 2
+    y = (SIZE - product.height) // 2 + round(SIZE * 0.03)
+    # Sombra de piso propia: el producto «apoya» en la escena.
+    shadow = Image.new("L", (SIZE, SIZE), 0)
+    floor = y + product.height
+    ImageDraw.Draw(shadow).ellipse(
+        (x + product.width * 0.08, floor - 26, x + product.width * 0.92, floor + 26), fill=150
+    )
+    shadow = shadow.filter(ImageFilter.GaussianBlur(28))
+    image = Image.composite(Image.new("RGB", (SIZE, SIZE), (0, 0, 0)), image, shadow)
+    image.paste(product, (x, y), product)
+    image = apply_watermark(image, brand)
     out = BytesIO()
     image.save(out, "JPEG", quality=QUALITY, optimize=True, progressive=True)
     return out.getvalue()

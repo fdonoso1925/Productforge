@@ -24,6 +24,7 @@ from app.ads.repo import AdBatchRepo, AdCreativeRepo, AdProofRepo
 from app.ads.schemas import AdBrief, AdProof, Avatar, CreativeDraft, ImageCopy
 from app.ads.strategy import AdStrategyService, PlanStats
 from app.ads.strategy import visual_review as strategy_visual_review
+from app.brand import load_brand, watermark_bytes
 from app.db.supabase import JobRepo
 from app.generators import bump_preview
 from app.generators.mockups import Spine, cached_mockup
@@ -491,7 +492,7 @@ async def render_creative(
     if routed is None and definition.uses_image:
         await switch_to_fallback(deps, batch, creative)
 
-    def compose(photo: RoutedImage | None, target: dict | None = None) -> bytes:
+    def draw(photo: RoutedImage | None, target: dict | None = None) -> bytes:
         return compose_png(
             deps.renderer,
             target or creative,
@@ -504,6 +505,16 @@ async def render_creative(
             pages=mockup.pages if mockup else None,
             extras=mockup.extras if mockup else None,
         )
+
+    brand = await load_brand(deps.storage, user_id)
+    spec = deps.renderer.ratios[creative["ratio"]]
+
+    def compose(photo: RoutedImage | None, target: dict | None = None) -> bytes:
+        # Con marca guardada en Ajustes, su logo y nombre van en la esquina más tranquila DENTRO
+        # de la zona segura de Meta (nunca bajo los botones de Stories/Reels).
+        png = draw(photo, target)
+        safe = (spec.safe_sides, spec.safe_top, spec.safe_sides, spec.safe_bottom)
+        return watermark_bytes(png, brand, "PNG", safe=safe)
 
     png = await asyncio.to_thread(compose, routed)
     verdict = await review_visual(deps, batch, creative, png) if deps.review_visuals else None

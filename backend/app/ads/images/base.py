@@ -34,6 +34,9 @@ class ImageRequest:
     curate: bool = False  # un modelo elige entre las candidatas la que muestra la escena
     context: str = ""  # dónde se usa la foto (para el curador)
     negative_prompt: str = NEGATIVE_PROMPT
+    # Fotos (id del proveedor) que no deben salir: p. ej. la de la portada, para que la imagen de
+    # Hotmart o el mockup en escena muestren OTRA foto del tema.
+    exclude: tuple[str, ...] = ()
 
     def scene_hash(self, user_id: object) -> str:
         """Clave de caché: la misma escena del mismo usuario no se vuelve a pedir."""
@@ -47,6 +50,7 @@ class ImageRequest:
                 self.style or "",
             ]
             + (["curated"] if self.curate else [])
+            + (["x:" + ",".join(sorted(self.exclude))] if self.exclude else [])
         )
         return hashlib.sha256(raw.encode()).hexdigest()[:40]
 

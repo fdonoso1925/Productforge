@@ -273,3 +273,103 @@ class SimilarityReport(BaseModel):
     longest_run_words: int = 0
     fields: list[SimilarityField] = Field(default_factory=list)
     brands: list[str] = Field(default_factory=list)
+
+
+# ─────────────────────────── lo que escribe la IA ───────────────────────────
+# Con todo `PageContent` en una sola respuesta (textos + fotos + infografía, y campos opcionales)
+# la salida estructurada de la API se rechaza: «The compiled grammar is too large». Así que la IA
+# responde en DOS llamadas, cada una con todo obligatorio y sin lo que llena el código (precio,
+# precio normal, garantía, urgencia): `PageDraft` (los textos) y después `PageMedia` (fotos e
+# infografía, viendo la página ya escrita). `draft_to_content` las junta en un `PageContent`.
+
+PageVisualKind = Literal[
+    "process", "cycle", "pyramid", "funnel", "matrix", "comparison", "cards", "checklist"
+]
+
+
+class PageVisualItem(BaseModel):
+    label: str = Field(description="Texto corto (2 a 6 palabras)")
+    detail: str = Field(description="Una frase breve que lo explica (puede ir vacía)")
+
+
+class PageVisual(BaseModel):
+    kind: PageVisualKind = Field(
+        description="process = pasos; cycle = ciclo; pyramid = niveles; funnel = etapas; "
+        "matrix = 2x2 (arriba-izq, arriba-der, abajo-izq, abajo-der); comparison = dos columnas "
+        "(items = izquierda, right_items = derecha); cards = 3 o 4 ideas; checklist = lista"
+    )
+    title: str
+    caption: str = Field(description="Qué debe notar la persona (puede ir vacío)")
+    items: list[PageVisualItem]
+    right_items: list[PageVisualItem] = Field(description="Solo comparison; si no, lista vacía")
+    left_title: str = Field(description="Solo comparison; si no, vacío")
+    right_title: str = Field(description="Solo comparison; si no, vacío")
+    axis_x: str = Field(description="Solo matrix: eje horizontal; si no, vacío")
+    axis_y: str = Field(description="Solo matrix: eje vertical; si no, vacío")
+
+
+class PagePhoto(BaseModel):
+    scene: str = Field(description="Escena en inglés: lugar, objetos o actividad, sin texto")
+    keywords: list[str] = Field(description="2 o 3 palabras clave en inglés para buscarla")
+
+
+class DraftHero(BaseModel):
+    eyebrow: str = Field(description="Línea corta sobre el título: para quién es")
+    headline: str = Field(description="Promesa principal, concreta y creíble")
+    subheadline: str = Field(description="Cómo se logra y en cuánto tiempo, sin exagerar")
+    bullets: list[str] = Field(description="3 beneficios clave, en una línea cada uno")
+    cta_text: str = Field(description="Texto del botón principal")
+    microcopy: str = Field(description="Línea bajo el botón, solo con hechos reales (o vacía)")
+
+
+class DraftProof(BaseModel):
+    intro: str = Field(description="Vacío si no hay pruebas")
+    proof_ids: list[str] = Field(description="Solo ids de `proofs`; lista vacía si no hay")
+
+
+class DraftOffer(BaseModel):
+    title: str
+    intro: str
+    cta_text: str
+
+
+class PageDraft(BaseModel):
+    seo_title: str = Field(description="Título para buscadores, hasta 60 caracteres")
+    seo_description: str = Field(description="Descripción, hasta 160 caracteres")
+    hero: DraftHero
+    problem: Problem
+    solution: Solution
+    journey: list[Step] = Field(
+        description="3 a 5 etapas del camino de la situación actual al resultado"
+    )
+    benefits: list[Benefit] = Field(description="4 a 6 beneficios con su porqué")
+    deliverable_blurbs: list[str] = Field(
+        description="Una frase de valor por cada pieza de `deliverables`, en el mismo orden"
+    )
+    for_you: list[str] = Field(description="3 a 6 señales de que es para esta persona")
+    not_for_you: list[str] = Field(description="2 a 4 casos en que NO es para ella")
+    about: str = Field(description="Sobre quien creó el producto; vacío si no hay datos")
+    proof: DraftProof
+    offer: DraftOffer
+    faq: list[Faq] = Field(description="5 a 8 preguntas que eliminan objeciones reales")
+    final_cta: FinalCta
+    disclaimer: str = Field(description="Aviso honesto: los resultados dependen de la aplicación")
+
+
+class PageMedia(BaseModel):
+    hero_photo: PagePhoto = Field(
+        description="Foto de stock para el encabezado: el público ya viviendo el resultado"
+    )
+    problem_photo: PagePhoto = Field(
+        description="Foto de stock de la situación o el dolor del público; sin personas "
+        "reconocibles en temas sensibles"
+    )
+    solution_visual: PageVisual = Field(description="Infografía del método (nunca cifras)")
+
+
+def draft_to_content(draft: BaseModel, media: BaseModel | None = None) -> PageContent:
+    """Los textos (y, si ya están, las fotos y la infografía) como `PageContent`."""
+    data = draft.model_dump()
+    if media is not None:
+        data.update(media.model_dump())
+    return PageContent.model_validate(data)
