@@ -505,7 +505,14 @@
     "viewer": {
       "preview": "Vista previa",
       "newTab": "Abrir en pestaña nueva",
-      "close": "Cerrar"
+      "close": "Cerrar",
+      "csvGroup": "CSV ({count})"
+    },
+    "table": {
+      "piece": "Pieza",
+      "format": "Formato",
+      "status": "Estado",
+      "files": "Archivos y opciones"
     }
   },
   "history": {
