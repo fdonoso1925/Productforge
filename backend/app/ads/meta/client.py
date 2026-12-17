@@ -30,6 +30,8 @@ OBJECTIVES = {"traffic": "OUTCOME_TRAFFIC", "sales": "OUTCOME_SALES"}
 # Un video recién subido tarda en procesarse: se consulta cada 5 s, hasta unos 4 minutos.
 VIDEO_POLL_SECONDS = 5.0
 VIDEO_POLLS = 48
+# Lecturas simultáneas de anuncios al revisar su estado (una petición por anuncio).
+REVIEW_CONCURRENCY = 5
 # Lo que se lee para los reportes: totales (las métricas derivadas se calculan en la app).
 REPORT_FIELDS = (
     "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,reach,"
@@ -426,21 +428,35 @@ class MetaClient:
 
     async def ad_reviews(self, ad_ids: list[str]) -> dict[str, dict]:
         """Estado y revisión de políticas de cada anuncio: `{"status", "reasons"}`, con las
-        razones que da Meta cuando rechaza o limita un anuncio (`ad_review_feedback`)."""
+        razones que da Meta cuando rechaza o limita un anuncio (`ad_review_feedback`).
+
+        Una lectura por anuncio (`GET /{ad_id}`), como mucho `REVIEW_CONCURRENCY` a la vez: desde
+        la v26 la Graph API ya no acepta `GET /?ids=...`. Cada lectura pasa por `_request`, con sus
+        reintentos y backoff ante límites de velocidad. Un anuncio que ya no existe (o sin acceso)
+        se omite, como hacía la lectura múltiple."""
+        semaphore = asyncio.Semaphore(REVIEW_CONCURRENCY)
+
+        async def read(ad_id: str) -> tuple[str, dict | None]:
+            async with semaphore:
+                try:
+                    value = await self._request(
+                        "GET", ad_id, params={"fields": "effective_status,ad_review_feedback"}
+                    )
+                except MetaError as exc:
+                    if exc.code in (100, 803):  # anuncio inexistente o sin acceso
+                        logger.warning("anuncio %s no encontrado en Meta", ad_id)
+                        return ad_id, None
+                    raise
+            return ad_id, value or {}
+
         out: dict[str, dict] = {}
-        for i in range(0, len(ad_ids), 50):
-            chunk = ad_ids[i : i + 50]
-            data = await self._request(
-                "GET",
-                "",
-                params={"ids": ",".join(chunk), "fields": "effective_status,ad_review_feedback"},
-            )
-            for ad_id, value in data.items():
-                value = value or {}
-                out[ad_id] = {
-                    "status": value.get("effective_status", ""),
-                    "reasons": review_reasons(value.get("ad_review_feedback")),
-                }
+        for ad_id, value in await asyncio.gather(*(read(a) for a in dict.fromkeys(ad_ids))):
+            if value is None:
+                continue
+            out[ad_id] = {
+                "status": value.get("effective_status", ""),
+                "reasons": review_reasons(value.get("ad_review_feedback")),
+            }
         return out
 
     # ───────────────────────── edición (nunca activa) ─────────────────────────
