@@ -15,6 +15,8 @@ export const problemSchema = z.object({
   timeframe: z.string().trim().min(1).max(400),
   why_pay: z.string().trim().max(1000),
   urgency: z.number().int().min(1).max(5),
+  recommended_format: z.enum(FORMATS).nullable().optional(),
+  format_reason: z.string().max(300).optional(),
 });
 
 const itemSchema = z.object({

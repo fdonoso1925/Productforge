@@ -5,6 +5,7 @@ salida estructurada validada con Pydantic → reglas de negocio. Si las reglas f
 se reintenta con los errores como feedback (máximo `max_attempts`).
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
@@ -33,12 +34,21 @@ from app.content.schemas import (
 from app.content.schemas.common import BONUS_FORMATS, CURRENCY
 
 T = TypeVar("T", bound=BaseModel)
+logger = logging.getLogger("productforge.content")
 
 REVIEW_INTRO: dict[str, str] = {
     "pt-BR": "Uma versão anterior desta peça foi revisada pelo editor-chefe. Escreva-a de novo, "
     "melhor, resolvendo estas observações:",
     "es-LATAM": "Una versión anterior de esta pieza la revisó el editor jefe. Escríbela de nuevo, "
     "mejor, resolviendo estas observaciones:",
+}
+PRINTABLE_COUNT: dict[str, str] = {
+    "pt-BR": "Quantidade de folhas desta peça: entre {lo} e {hi}. Se for a peça principal, "
+    "cubra o tema de ponta a ponta (por exemplo, todas as letras, sílabas ou etapas), "
+    "sem repetir folhas.",
+    "es-LATAM": "Cantidad de hojas de esta pieza: entre {lo} y {hi}. Si es la pieza principal, "
+    "cubre el tema de punta a punta (por ejemplo, todas las letras, sílabas o etapas), "
+    "sin repetir hojas.",
 }
 QUALITY_MIN = 7  # nota del editor desde la que una pieza se vende tal cual
 
@@ -122,7 +132,7 @@ class ContentService:
             schema=ProblemProposals,
             model=self.config.model_outline,
             max_tokens=8_000,
-            check=lambda r: [] if len(r.problems) == 5 else ["Devuelve exactamente 5 problemas."],
+            check=rules.check_problems,
         )
         return result.problems
 
@@ -222,6 +232,9 @@ class ContentService:
             target_pages=item.estimated_pages,
             format_guide=self.prompts.format_guide(request.market, item.format),
         )
+        if item.format == Format.PRINTABLE:
+            lo, hi = rules.MAIN_PRINTABLE_PAGES if item.role == "main" else rules.PRINTABLE_PAGES
+            task += "\n" + PRINTABLE_COUNT[request.market].format(lo=lo, hi=hi)
         if review:
             task += f"\n\n{REVIEW_INTRO[request.market]}\n" + "\n".join(f"- {r}" for r in review)
         data = {
@@ -243,7 +256,7 @@ class ContentService:
             schema=FORMAT_SCHEMAS[item.format],
             model=self.config.model_content,
             max_tokens=64_000 if item.role == "main" else 32_000,
-            check=rules.check_content_rules,
+            check=lambda content: rules.check_content_rules(content, role=item.role),
         )
 
     async def review_piece(
@@ -354,6 +367,13 @@ class ContentService:
                 errors = check(result)
                 if not errors:
                     return result
+            # Qué regla falló (sin contenido de la IA ni del usuario): explica los reintentos.
+            logger.info(
+                "%s no pasó las reglas (%d): %s",
+                schema.__name__,
+                len(errors),
+                "; ".join(e[:160] for e in errors[:5]),
+            )
             feedback = "\n".join(f"- {e}" for e in errors)
             user = f"{base_user}\n\n{FEEDBACK_INTRO[market]}\n{feedback}"
         raise ContentRejected(errors)

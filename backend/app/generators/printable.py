@@ -13,12 +13,15 @@ import random
 import re
 import unicodedata
 import zlib
+from pathlib import Path
 from typing import ClassVar
 
 from app.content.schemas import Format
 from app.content.schemas.formats import PrintableContent, PrintablePage
 from app.generators.base import FileArtifact, RenderContext, artifact, register
-from app.generators.render import html_to_pdf
+from app.generators.cover import legible
+from app.generators.glyphs import guide_svg, picture_svg, trace_svg
+from app.generators.render import html_to_document
 from app.templates_engine.model import Template
 
 LABELS = {
@@ -152,13 +155,83 @@ def prepare(page: PrintablePage, labels: dict, seed: int) -> dict:
     return view
 
 
-def render_html(content: PrintableContent, template: Template, ctx: RenderContext) -> str:
+def illustrate(view: dict, fonts_dir: Path, ink: str) -> dict:
+    """Agrega a la hoja lo que se dibuja con las fuentes: pictogramas de cada ítem (los que no son
+    un emoji simple se descartan) y, en `tracing`, las líneas de letras de puntos con su pauta."""
+    page: PrintablePage = view["p"]
+    pics = [
+        [svg for svg in (picture_svg(p, fonts_dir) for p in item.pictures[:MAX_PICTURES]) if svg]
+        for item in page.items
+    ]
+    view = {**view, "pics": pics}
+    by_item = list(zip(page.items, pics, strict=True))
+    if page.kind == "worksheet":
+        view["work"] = [
+            (item, range(item.lines or 1), p) for item, p in by_item if item.text.strip()
+        ]
+    elif page.kind == "word_search":
+        view["word_pics"] = {normalize_word(item.text): p[0] for item, p in by_item if p}
+    elif page.kind == "matching":
+        view["left_pics"] = [
+            p[0] if p else "" for item, p in by_item if item.text.strip() and item.match.strip()
+        ]
+    elif page.kind == "tracing":
+        kept = [(item, p) for item, p in by_item if item.text.strip()]
+        view["traces"] = [trace_svg(item.text, fonts_dir, ink) for item, _ in kept]
+        view["trace_pics"] = [p for _, p in kept]
+        view["guide"] = guide_svg(fonts_dir)
+    return view
+
+
+def render_html(
+    content: PrintableContent,
+    template: Template,
+    ctx: RenderContext,
+    fit: dict[int, int] | None = None,
+) -> str:
+    """`fit` = nivel de compactación por hoja (0 a `MAX_FIT`, por índice desde 1)."""
     labels = LABELS[ctx.market]
+    fonts_dir = template.templates_root / "_fonts"
+    ink = legible(template.palette.primary, "#FFFFFF", 4.5)
     pages = [
-        prepare(page, labels, seed_of(content.title, str(n), page.title))
+        {
+            **illustrate(
+                prepare(page, labels, seed_of(content.title, str(n), page.title)), fonts_dir, ink
+            ),
+            "n": n,
+            "fit": (fit or {}).get(n, 0),
+        }
         for n, page in enumerate(content.pages, start=1)
     ]
     return template.render_html("printable", c=content, ctx=ctx, P=labels, pages=pages)
+
+
+MAX_PICTURES = 6  # por ítem; los demás no se dibujan
+MAX_FIT = 3  # niveles de compactación (renglones, letras y márgenes más chicos)
+
+
+def overflowing(document) -> set[int]:
+    """Hojas que ocupan más de una página: cada hoja lleva el ancla `s<n>`, y WeasyPrint la
+    repite en cada página por la que pasa la hoja."""
+    seen: dict[int, int] = {}
+    for page in document.pages:
+        for anchor in page.anchors:
+            if anchor.startswith("s") and anchor[1:].isdigit():
+                seen[int(anchor[1:])] = seen.get(int(anchor[1:]), 0) + 1
+    return {n for n, count in seen.items() if count > 1}
+
+
+def fitted_pdf(content: PrintableContent, template: Template, ctx: RenderContext) -> bytes:
+    """Cada hoja en UNA página: si una se desborda, se vuelve a maquetar más compacta (hasta
+    `MAX_FIT` niveles). Si aun así no cabe, sale como está (nunca se corta contenido)."""
+    fit: dict[int, int] = {}
+    while True:
+        document = html_to_document(render_html(content, template, ctx, fit), template.base_dir)
+        spill = {n for n in overflowing(document) if fit.get(n, 0) < MAX_FIT}
+        if not spill:
+            return document.write_pdf()
+        for n in spill:
+            fit[n] = fit.get(n, 0) + 1
 
 
 @register
@@ -169,5 +242,4 @@ class PrintablePdf:
     def generate(
         self, content: PrintableContent, template: Template, ctx: RenderContext
     ) -> list[FileArtifact]:
-        pdf = html_to_pdf(render_html(content, template, ctx), template.base_dir)
-        return [artifact(ctx, "pdf", pdf)]
+        return [artifact(ctx, "pdf", fitted_pdf(content, template, ctx))]

@@ -26,6 +26,9 @@ export type Problem = {
   timeframe: string;
   why_pay: string;
   urgency: number;
+  /** Formato que la IA recomienda para el producto principal (problemas propuestos). */
+  recommended_format?: Format | null;
+  format_reason?: string;
 };
 
 export type ItemOutline = {

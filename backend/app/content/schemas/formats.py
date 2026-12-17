@@ -354,7 +354,17 @@ class PrintableItem(BaseModel):
         default="", description="Solo matching: lo que corresponde al lado izquierdo"
     )
     lines: int = Field(default=0, ge=0, le=8, description="Solo worksheet: líneas para responder")
-    hint: str = Field(default="", description="Pista opcional, corta")
+    space: Literal["lines", "box"] = Field(
+        default="lines",
+        description="Solo worksheet: lines = renglones para escribir; box = recuadro en blanco "
+        "para dibujar, pegar o colorear (alto según lines)",
+    )
+    pictures: list[str] = Field(
+        default_factory=list,
+        description="Pictogramas: cada uno UN emoji simple (🍇, 🐻, 🎲). worksheet: dibujos para "
+        "marcar o pintar; tracing, matching, checklist y word_search: el dibujo de esa palabra",
+    )
+    hint: str = Field(default="", description="Pista corta para el adulto; nunca la respuesta")
 
 
 class PrintablePage(BaseModel):

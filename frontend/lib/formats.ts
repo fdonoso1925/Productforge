@@ -71,3 +71,11 @@ export function makeMain(pick: FormatPick, format: Format): FormatPick {
     ? { format, extraFormats: [...rest, pick.format] }
     : next;
 }
+
+/** Aplica el formato que la IA recomienda para el principal (al elegir un problema). El principal
+ * anterior era el de por defecto o una elección previa: no pasa a los extra. Sin recomendación,
+ * no cambia nada. */
+export function applyRecommended(pick: FormatPick, recommended: Format | null | undefined): FormatPick {
+  if (!recommended || recommended === pick.format) return pick;
+  return { format: recommended, extraFormats: pick.extraFormats.filter((f) => f !== recommended) };
+}

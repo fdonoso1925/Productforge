@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAddExtra, makeMain, toggleFormat } from "./formats";
+import { applyRecommended, canAddExtra, type FormatPick, makeMain, toggleFormat } from "./formats";
 
 describe("formatos del paquete (principal + extra)", () => {
   const base = { format: "pdf_guide", extraFormats: [] } as const;
@@ -23,5 +23,26 @@ describe("formatos del paquete (principal + extra)", () => {
     const pick = makeMain({ format: "pdf_guide", extraFormats: ["mind_map", "planner"] }, "planner");
     expect(pick.format).toBe("planner");
     expect(pick.extraFormats).toEqual(["mind_map", "pdf_guide"]);
+  });
+});
+
+describe("formato recomendado por la IA", () => {
+  it("lo pone como principal sin arrastrar el principal anterior", () => {
+    expect(applyRecommended({ format: "pdf_guide", extraFormats: ["checklist"] }, "printable")).toEqual({
+      format: "printable",
+      extraFormats: ["checklist"],
+    });
+  });
+  it("si ya estaba como extra, sale de los extra", () => {
+    expect(applyRecommended({ format: "pdf_guide", extraFormats: ["printable", "sheet"] }, "printable")).toEqual({
+      format: "printable",
+      extraFormats: ["sheet"],
+    });
+  });
+  it("sin recomendación o si ya es el principal, no cambia nada", () => {
+    const pick: FormatPick = { format: "sheet", extraFormats: [] };
+    expect(applyRecommended(pick, null)).toBe(pick);
+    expect(applyRecommended(pick, undefined)).toBe(pick);
+    expect(applyRecommended(pick, "sheet")).toBe(pick);
   });
 });
