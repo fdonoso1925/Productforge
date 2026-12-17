@@ -90,3 +90,65 @@ def test_refusal_raises() -> None:
 def test_truncation_raises() -> None:
     with pytest.raises(LLMTruncated):
         call(fake_message("max_tokens"))
+
+
+class FlakyStream(FakeStream):
+    """Se corta `fails` veces en pleno stream (como un corte de red) y después responde."""
+
+    def __init__(self, message, error: Exception, fails: int):
+        super().__init__(message)
+        self.error, self.fails, self.calls = error, fails, 0
+
+    async def get_final_message(self):
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise self.error
+        return self.message
+
+
+def flaky_call(error: Exception, fails: int, monkeypatch):
+    import app.content.claude_client as cc
+
+    monkeypatch.setattr(cc, "STREAM_RETRY_WAIT", 0)
+    client = ClaudeClient(api_key="test-key")
+    stream = FlakyStream(
+        fake_message("end_turn", parsed=ProblemProposals(problems=[])), error, fails
+    )
+    client._client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
+    run = client.structured(
+        system="s",
+        user="u",
+        schema=ProblemProposals,
+        model="claude-opus-5-5",
+        max_tokens=1,
+        effort="low",
+    )
+    return asyncio.run(run), stream
+
+
+def test_a_network_cut_mid_stream_is_retried(monkeypatch) -> None:
+    import httpx
+
+    (result, _), stream = flaky_call(httpx.ReadError("reset"), fails=2, monkeypatch=monkeypatch)
+    assert isinstance(result, ProblemProposals) and stream.calls == 3
+
+
+def test_it_gives_up_after_the_retries(monkeypatch) -> None:
+    import httpx
+
+    with pytest.raises(httpx.ReadError):
+        flaky_call(httpx.ReadError("reset"), fails=3, monkeypatch=monkeypatch)
+
+
+def test_other_errors_are_not_retried(monkeypatch) -> None:
+    with pytest.raises(KeyError):
+        flaky_call(KeyError("bug"), fails=1, monkeypatch=monkeypatch)
+
+
+def test_transient_errors() -> None:
+    import httpx
+
+    from app.content.claude_client import transient
+
+    assert transient(httpx.ReadError("x")) and transient(httpx.RemoteProtocolError("x"))
+    assert not transient(ValueError("x")) and not transient(KeyError("x"))

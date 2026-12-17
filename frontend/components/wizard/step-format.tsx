@@ -1,7 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
+  applyRecommended,
   canAddExtra,
   FORMAT_ICONS,
   makeMain,
@@ -20,6 +23,7 @@ export function StepFormat({ state, update, nav }: StepProps) {
   const t = useTranslations("wizard.format");
   const tf = useTranslations("formats");
   const pick = { format: state.format, extraFormats: state.extraFormats };
+  const recommended = state.problem?.recommended_format ?? null;
 
   return (
     <section className="flex flex-col gap-6">
@@ -27,6 +31,22 @@ export function StepFormat({ state, update, nav }: StepProps) {
         <h2 className="text-xl font-semibold">{t("heading")}</h2>
         <p className="text-sm text-muted-foreground">{t("hint")}</p>
       </div>
+      {recommended && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-primary/40 bg-primary/8 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-start gap-2 text-sm">
+            <Sparkles className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+            <span>
+              <b>{t("recommended", { format: tf(`${recommended}.name`) })}</b>
+              {state.problem?.format_reason ? ` ${state.problem.format_reason}` : ""}
+            </span>
+          </p>
+          {recommended !== state.format && (
+            <Button size="sm" variant="outline" onClick={() => update(applyRecommended(pick, recommended))}>
+              {t("useRecommended")}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {FORMATS.map((format) => {
           const Icon = FORMAT_ICONS[format];

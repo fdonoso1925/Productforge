@@ -34,6 +34,11 @@ def html_to_pdf(html: str, base_url: Path) -> bytes:
     return HTML(string=html, base_url=str(base_url)).write_pdf(font_config=fonts)
 
 
+def html_to_document(html: str, base_url: Path):
+    """Documento ya paginado (para medir qué cae en cada página antes de escribir el PDF)."""
+    return HTML(string=html, base_url=str(base_url)).render(font_config=FontConfiguration())
+
+
 def pdf_page_to_png(pdf: bytes, page: int = 0, width: int = 1200) -> bytes:
     with pdf_document(pdf) as document:
         target = document[page]

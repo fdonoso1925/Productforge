@@ -337,3 +337,128 @@ def test_ai_schema_marks_every_printable_field_required():
         node = schema if name == "PrintableContent" else schema["$defs"][name]
         assert set(node["required"]) == set(node["properties"])
         assert all("default" not in p for p in node["properties"].values())
+
+
+def test_a_main_printable_pack_needs_30_to_60_sheets() -> None:
+    def pack(n: int) -> PrintableContent:
+        sheets = [PRINTABLE.pages[i % len(PRINTABLE.pages)] for i in range(n)]
+        return PRINTABLE.model_copy(update={"pages": sheets})
+
+    small = pack(len(PRINTABLE.pages))
+    assert check_content_rules(small) == []  # bump o bonus: 4 a 14
+    assert "entre 30 y 60" in " ".join(check_content_rules(small, role="main"))
+    assert check_content_rules(pack(30), role="main") == []
+    assert check_content_rules(pack(60), role="main") == []
+    assert "entre 30 y 60" in " ".join(check_content_rules(pack(61), role="main"))
+    assert "entre 4 y 14" in " ".join(check_content_rules(pack(30), role="bonus"))
+
+
+def test_a_long_sheet_is_compacted_to_fit_one_page() -> None:
+    from app.generators.printable import fitted_pdf
+    from app.generators.render import pdf_page_count
+
+    long_ws = page(
+        "worksheet",
+        items=[
+            {"text": f"Pergunta número {i} com um enunciado um pouco longo", "lines": 3}
+            for i in range(6)
+        ],
+        footer="Uso sugerido: sala, cantinho e tarefa de casa",
+    )
+    content = with_pages(long_ws, page("notes", rows=10), page("calendar"), page("notes", rows=40))
+    pdf = fitted_pdf(content, DEFAULT, ctx())
+    assert pdf_page_count(pdf) == 1 + 4  # «cómo usar» + una página por hoja
+
+
+# ───────────────────── letras de puntos, pictogramas y recuadros ─────────────────────
+FONTS = SETTINGS.templates_dir / "_fonts"
+
+
+def test_a_picture_is_one_simple_emoji_the_font_has() -> None:
+    from app.generators.glyphs import picture_char, picture_svg
+
+    assert picture_char("🍇") == "🍇"
+    assert picture_char("✈️") == "✈"  # el selector de variación no cuenta
+    for bad in ("", "A", "7", "uva", "🍇🍇", "👩‍👩‍👧", "🇧🇷"):
+        assert picture_char(bad) is None, bad
+    svg = picture_svg("🐻", FONTS)
+    assert svg and svg.startswith("<svg") and "<path d=" in svg
+    assert picture_svg("🐻🐻", FONTS) is None
+
+
+def test_tracing_draws_glyphs_not_text() -> None:
+    from app.generators.glyphs import trace_svg
+
+    svg = trace_svg("<b>uva</b>", FONTS, "#C2410C")
+    assert "<b>" not in svg and "uva" not in svg  # solo contornos de glifos
+    assert svg.count('fill="#C2410C"') >= 3  # la palabra modelo, en tinta
+    assert "stroke-dasharray" in svg  # las repeticiones, en puntos
+
+
+def test_sheets_show_pictures_boxes_and_dotted_letters() -> None:
+    from app.generators.printable import render_html
+
+    content = with_pages(
+        page(
+            "worksheet",
+            items=[
+                {"text": "Pinte o que começa com N", "pictures": ["⛵", "☁️", "nuvem"]},
+                {"text": "Desenhe um ninho", "lines": 4, "space": "box"},
+            ],
+        ),
+        page("tracing", items=[{"text": "uva", "pictures": ["🍇"]}] * 3),
+        page(
+            "matching",
+            items=[{"text": f"P{i}", "match": f"M{i}", "pictures": ["🐱"]} for i in range(4)],
+        ),
+        page("notes", rows=10),
+    )
+    html = render_html(content, DEFAULT, ctx("pt-BR"))
+    assert html.count('class="card"') == 2  # «nuvem» no es un emoji: se descarta
+    assert 'class="draw" style="height: 36mm"' in html
+    assert html.count('class="trace-svg"') == 3 * 2  # línea con modelo + pauta vacía
+    assert html.count('class="pic-svg"') == 2 + 3 + 4
+
+
+def test_sheet_n_is_page_n() -> None:
+    from app.generators.printable import fitted_pdf
+    from app.generators.render import pdf_document
+
+    content = with_pages(*(page("notes", rows=10) for _ in range(3)), page("calendar"))
+    with pdf_document(fitted_pdf(content, DEFAULT, ctx())) as doc:
+        footers = [doc[i].get_textpage().get_text_range().split()[-1] for i in range(len(doc))]
+    assert footers[1:] == ["1", "2", "3", "4"]  # la hoja «cómo usar» no lleva número
+
+
+def test_a_long_word_still_gets_dotted_repeats() -> None:
+    from app.generators.glyphs import trace_svg
+
+    for word in ("DINOSSAURO", "BORBOLETA", "UVA"):
+        svg = trace_svg(word, FONTS, "#C2410C")
+        letters = len(word)
+        dotted = svg.count("stroke-dasharray") - 1  # la línea punteada de la x no cuenta
+        assert dotted >= letters, word  # al menos una repetición completa en puntos
+
+
+def test_solid_pictures_are_drawn_as_outlines_to_color() -> None:
+    from app.generators.glyphs import picture_svg
+
+    bear, star = picture_svg("🐻", FONTS), picture_svg("⭐", FONTS)
+    assert bear and 'fill="#ffffff"' in bear and "stroke=" in bear  # macizo → contorno
+    assert star and 'fill="#1f2937"' in star  # ya es de línea → tal cual
+
+
+def test_a_26_row_table_fits_one_page() -> None:
+    from app.generators.printable import overflowing, render_html
+    from app.generators.render import html_to_document
+
+    content = with_pages(
+        page(
+            "table", columns=["Letra", "Aponta", "Diz o nome", "Diz o som", "Observações"], rows=26
+        )
+    )
+    template = load_template(SETTINGS.templates_dir, "playful-infantil")
+    ctx = RenderContext(market="pt-BR", role="main", slug="t", product_name="Kit")
+    n = len(content.pages)
+    doc = html_to_document(render_html(content, template, ctx, {n: 3}), template.base_dir)
+    assert n not in overflowing(doc)

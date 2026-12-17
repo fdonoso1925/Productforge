@@ -10,6 +10,8 @@
 {% endfor %}
 /* Papel blanco y poca tinta: la paleta solo colorea títulos y filetes, nunca fondos. */
 @page { size: A4; margin: 12mm 14mm 14mm 14mm; @bottom-center { content: counter(page); font-family: '{{ t.fonts.body.family }}', sans-serif; font-size: 8pt; color: #888; } }
+/* La hoja «cómo usar» no cuenta: así la Folha N cae en la página N. */
+@page :first { counter-reset: page 0; @bottom-center { content: none; } }
 html { font-family: '{{ t.fonts.body.family }}', sans-serif; font-size: 10.5pt; line-height: 1.4; color: #1a1a1a; }
 body { margin: 0; background: #fff; }
 h1, h2 { font-family: '{{ t.fonts.heading.family }}', sans-serif; font-weight: {{ t.fonts.heading.weights[0] }}; color: {{ p.primary }}; line-height: 1.15; margin: 0; }
@@ -69,6 +71,44 @@ ol.steps { margin: 0; padding-left: 6mm; } ol.steps li { margin-bottom: 3mm; }
 .trace .big { font-family: '{{ t.fonts.heading.family }}', sans-serif; font-size: 34pt; color: #c9c9c9; letter-spacing: 1.5mm; line-height: 1.1; border-bottom: 0.3mm solid #999; padding: 1mm 0; }
 .trace .practice { height: 13mm; border-bottom: 0.3mm solid #999; border-top: 0.2mm dashed #ccc; }
 .lined .line { height: 9.5mm; }
+
+/* Pictogramas (Noto Emoji en contorno: se pueden pintar) y espacios para dibujar o pegar */
+.pic-svg { display: block; width: 100%; height: 100%; }
+.pic { display: inline-block; width: 9mm; height: 9mm; vertical-align: middle; margin-right: 2mm; flex: none; }
+.pics { display: flex; flex-wrap: wrap; gap: 5mm; margin: 2.5mm 0 1mm 9mm; }
+.card { width: 25mm; text-align: center; }
+.card .art { height: 21mm; border: 0.35mm solid #bbb; border-radius: 3mm; padding: 2mm; }
+.card .mark { display: inline-block; width: 6mm; height: 6mm; border: 0.5mm solid #555; border-radius: 50%; margin-top: 1.5mm; }
+.draw { border: 0.45mm dashed #999; border-radius: 4mm; margin-top: 2mm; }
+
+/* Repasar: letras de puntos (Andika) sobre pauta de caderno */
+.tr { display: flex; align-items: center; gap: 3mm; margin-bottom: 4mm; break-inside: avoid; }
+.tr .pic { width: 15mm; height: 15mm; margin: 0; }
+.tr .lines { flex: 1; }
+.trace-svg { display: block; width: 100%; height: auto; margin-bottom: 1.5mm; }
+.words .pic { width: 7mm; height: 7mm; }
+.match .pic { width: 14mm; height: 14mm; }
+.match .item { font-size: 13pt; min-height: 18mm; }
+
+/* Hojas que no cabían en una página: se compactan por niveles (printable.fitted_pdf). */
+.fit1 h1 { font-size: 18pt; margin: 2mm 0 1.5mm; } .fit1 .instr { margin-bottom: 2.5mm; }
+.fit1 .line, .fit1 .lined .line { height: 7.5mm; } .fit1 .work { margin-bottom: 3mm; } .fit1 .row { margin-bottom: 2mm; }
+.fit1 .trace { margin-bottom: 4mm; } .fit1 .trace .big { font-size: 29pt; } .fit1 .trace .practice { height: 10.5mm; }
+.fit1 .match .item { min-height: 12mm; } .fit1 .ws td { width: 9mm; height: 9mm; } .fit1 table:not([class]) td { height: 8mm; }
+.fit1 .foot { margin-top: 3mm; padding: 1.5mm 3mm; }
+.fit1 .tr { margin-bottom: 2.5mm; } .fit1 .tr .lines { padding-right: 12%; } .fit1 .card .art { height: 18mm; } .fit1 .card { width: 22mm; }
+.fit2 { font-size: 9.5pt; } .fit2 h1 { font-size: 16pt; margin: 1.5mm 0 1mm; } .fit2 .instr { font-size: 9.5pt; margin-bottom: 2mm; }
+.fit2 .line, .fit2 .lined .line { height: 6.5mm; } .fit2 .work { margin-bottom: 2mm; } .fit2 .row { margin-bottom: 1.2mm; }
+.fit2 .trace { margin-bottom: 3mm; } .fit2 .trace .big { font-size: 25pt; } .fit2 .trace .practice { height: 8.5mm; }
+.fit2 .match .item { min-height: 10mm; } .fit2 .ws td { width: 8mm; height: 8mm; font-size: 12pt; } .fit2 table:not([class]) td { height: 6.5mm; padding: 0.5mm 2mm; } .fit2 table:not([class]) th { padding: 1.2mm 2mm; }
+.fit2 .foot { margin-top: 2mm; padding: 1mm 3mm; font-size: 8.5pt; }
+.fit2 .tr { margin-bottom: 1.5mm; } .fit2 .tr .lines { padding-right: 22%; } .fit2 .card .art { height: 15mm; } .fit2 .card { width: 19mm; } .fit2 .draw { margin-top: 1mm; }
+.fit3 { font-size: 9pt; } .fit3 h1 { font-size: 14pt; } .fit3 .instr { font-size: 9pt; margin-bottom: 1.5mm; }
+.fit3 .line, .fit3 .lined .line { height: 5.5mm; } .fit3 .work { margin-bottom: 1.5mm; } .fit3 .row { margin-bottom: 0.8mm; }
+.fit3 .trace { margin-bottom: 2mm; } .fit3 .trace .big { font-size: 21pt; } .fit3 .trace .practice { height: 7mm; }
+.fit3 .match .item { min-height: 8.5mm; } .fit3 .ws td { width: 7mm; height: 7mm; font-size: 11pt; } .fit3 table:not([class]) td { height: 5.5mm; padding: 0 2mm; } .fit3 table:not([class]) th { padding: 1mm 2mm; font-size: 8.5pt; }
+.fit3 .foot { margin-top: 1.5mm; font-size: 8pt; }
+.fit3 .tr { margin-bottom: 1mm; } .fit3 .tr .lines { padding-right: 32%; } .fit3 .card .art { height: 12mm; } .fit3 .card { width: 16mm; }
 </style>
 </head>
 <body>
@@ -80,18 +120,20 @@ ol.steps { margin: 0; padding-left: 6mm; } ol.steps li { margin-bottom: 3mm; }
   <ol class="steps">{% for s in c.how_to_use %}<li>{{ s }}</li>{% endfor %}</ol>
 </section>
 {% for v in pages %}{% set pg = v.p %}
-<section class="sheet">
+<section class="sheet{% if v.fit %} fit{{ v.fit }}{% endif %}" id="s{{ v.n }}">
   <div class="sheet-head"><div>{{ ctx.product_name }}</div><div class="who"><div>{{ P.name }}: <span></span></div><div>{{ P.date }}: <span></span></div></div></div>
   <h1>{{ pg.title }}</h1>
   {% if pg.instructions %}<p class="instr">{{ pg.instructions }}</p>{% endif %}
 
   {% if v.kind == 'worksheet' %}
-    {% for item, lines in v.work %}
-    <div class="work"><div class="q"><span class="n">{{ loop.index }}</span>{{ item.text }}</div>{% if item.hint %}<div class="hint">{{ item.hint }}</div>{% endif %}{% for _ in lines %}<div class="line"></div>{% endfor %}</div>
+    {% for item, lines, pics in v.work %}
+    <div class="work"><div class="q"><span class="n">{{ loop.index }}</span>{{ item.text }}</div>{% if item.hint %}<div class="hint">{{ item.hint }}</div>{% endif %}
+      {% if pics %}<div class="pics">{% for svg in pics %}<div class="card"><div class="art">{{ svg|safe }}</div><span class="mark"></span></div>{% endfor %}</div>{% endif %}
+      {% if item.space == 'box' %}<div class="draw" style="height: {{ [lines|length, 3]|max * 9 }}mm"></div>{% elif not pics or item.lines %}{% for _ in lines %}<div class="line"></div>{% endfor %}{% endif %}</div>
     {% endfor %}
 
   {% elif v.kind == 'checklist' %}
-    {% for item in pg.items %}<div class="row"><span class="box"></span><div>{{ item.text }}{% if item.hint %} <span class="hint">{{ item.hint }}</span>{% endif %}</div></div>{% endfor %}
+    {% for item in pg.items %}<div class="row"><span class="box"></span>{% if v.pics[loop.index0] %}<span class="pic">{{ v.pics[loop.index0][0]|safe }}</span>{% endif %}<div>{{ item.text }}{% if item.hint %} <span class="hint">{{ item.hint }}</span>{% endif %}</div></div>{% endfor %}
 
   {% elif v.kind == 'table' %}
     <table><thead><tr>{% for col in pg.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
@@ -122,17 +164,17 @@ ol.steps { margin: 0; padding-left: 6mm; } ol.steps li { margin-bottom: 3mm; }
   {% elif v.kind == 'word_search' %}
     <table class="ws"><tbody>{% for row in v.grid %}<tr>{% for ch in row %}<td>{{ ch }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
     <h2>{{ P.words }}</h2>
-    <div class="words">{% for w in v.placed %}<div><span class="box"></span>{{ w }}</div>{% endfor %}</div>
+    <div class="words">{% for w in v.placed %}<div><span class="box"></span>{% if v.word_pics.get(w) %}<span class="pic">{{ v.word_pics[w]|safe }}</span>{% endif %}{{ w }}</div>{% endfor %}</div>
 
   {% elif v.kind == 'matching' %}
     <div class="match">
-      <div class="col">{% for t in v.left %}<div class="item l"><span>{{ t }}</span><span class="dot"></span></div>{% endfor %}</div>
+      <div class="col">{% for t in v.left %}<div class="item l"><span>{% if v.left_pics[loop.index0] %}<span class="pic">{{ v.left_pics[loop.index0]|safe }}</span>{% endif %}{{ t }}</span><span class="dot"></span></div>{% endfor %}</div>
       <div class="col">{% for t in v.right %}<div class="item"><span class="dot"></span><span>{{ t }}</span></div>{% endfor %}</div>
     </div>
 
   {% elif v.kind == 'tracing' %}
     <p class="hint">{{ P.trace }}</p>
-    {% for item in pg.items %}<div class="trace"><div class="big">{{ item.text }}</div><div class="practice"></div></div>{% endfor %}
+    {% for svg in v.traces %}{% set pics = v.trace_pics[loop.index0] %}<div class="tr">{% if pics %}<span class="pic">{{ pics[0]|safe }}</span>{% endif %}<div class="lines">{{ svg|safe }}{{ v.guide|safe }}</div></div>{% endfor %}
 
   {% elif v.kind == 'notes' %}
     <div class="lined">{% for _ in v.blank_rows %}<div class="line"></div>{% endfor %}</div>

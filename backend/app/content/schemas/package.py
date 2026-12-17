@@ -22,6 +22,15 @@ class Problem(BaseModel):
     timeframe: str = Field(description="Plazo para lograr el resultado")
     why_pay: str = Field(description="Por qué alguien pagaría por esto")
     urgency: int = Field(ge=1, le=5, description="Nivel de urgencia de 1 a 5")
+    # La IA recomienda el formato del producto principal según el nicho y el comprador; el
+    # asistente lo deja preseleccionado y el usuario decide. Opcional: los problemas guardados
+    # antes de esta función (o escritos a mano) no lo traen.
+    recommended_format: Format | None = Field(
+        default=None, description="Formato recomendado para el producto principal"
+    )
+    format_reason: str = Field(
+        default="", max_length=300, description="Por qué ese formato, en una frase"
+    )
 
 
 class ProblemProposals(BaseModel):

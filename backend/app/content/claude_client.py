@@ -5,6 +5,7 @@ siempre: el producto principal puede superar las 30k palabras de salida y una
 llamada sin streaming se arriesga al timeout HTTP.
 """
 
+import asyncio
 import base64
 import logging
 import time
@@ -26,6 +27,27 @@ PRICES: dict[str, tuple[float, float, float]] = {
 }
 # Reintenta en el servidor con el modelo recomendado si un clasificador rechaza la petición.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+# Una respuesta larga (el principal: 6 minutos o más de streaming) puede cortarse por la red a
+# mitad de camino. El SDK reintenta al abrir la conexión, pero no un corte en pleno stream:
+# se repite la llamada completa unas pocas veces antes de dar el error.
+STREAM_RETRIES = 2
+STREAM_RETRY_WAIT = 5.0  # segundos, multiplicado por el número de intento
+_NETWORK = {"TransportError", "NetworkError", "ReadError", "RemoteProtocolError", "ReadTimeout"}
+_HTTP_LIBS = {"httpx", "httpx2", "httpcore", "httpcore2"}
+
+
+def transient(exc: BaseException) -> bool:
+    """¿Es un corte de red o un error del servidor que vale la pena reintentar?"""
+    if isinstance(exc, anthropic.APIConnectionError):
+        return True
+    if isinstance(exc, anthropic.APIStatusError):
+        return exc.status_code >= 500
+    return any(
+        cls.__name__ in _NETWORK and cls.__module__.split(".")[0] in _HTTP_LIBS
+        for cls in type(exc).__mro__
+    )
 
 
 class LLMError(Exception):
@@ -109,21 +131,39 @@ class ClaudeClient:
         content: str | list[dict] = user
         if images:
             content = [*[_image_block(i) for i in images], {"type": "text", "text": user}]
-        try:
-            async with self._client.beta.messages.stream(
-                model=model,
-                max_tokens=max_tokens,
-                # El system prompt de cada mercado es fijo: se cachea entre llamadas.
-                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": content}],
-                output_format=schema,
-                output_config={"effort": effort},
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
-            ) as stream:
-                message = await stream.get_final_message()
-        except ValidationError as exc:
-            raise LLMInvalidOutput(_short_errors(exc)) from exc
+        attempt = 0
+        while True:
+            try:
+                async with self._client.beta.messages.stream(
+                    model=model,
+                    max_tokens=max_tokens,
+                    # El system prompt de cada mercado es fijo: se cachea entre llamadas.
+                    system=[
+                        {"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}
+                    ],
+                    messages=[{"role": "user", "content": content}],
+                    output_format=schema,
+                    output_config={"effort": effort},
+                    betas=[FALLBACK_BETA],
+                    fallbacks="default",
+                ) as stream:
+                    message = await stream.get_final_message()
+                break
+            except ValidationError as exc:
+                raise LLMInvalidOutput(_short_errors(exc)) from exc
+            except Exception as exc:
+                if attempt >= STREAM_RETRIES or not transient(exc):
+                    raise
+                attempt += 1
+                logger.warning(
+                    "corte de red con %s tras %.0fs (%s); reintento %d de %d",
+                    model,
+                    time.monotonic() - started,
+                    type(exc).__name__,
+                    attempt,
+                    STREAM_RETRIES,
+                )
+                await asyncio.sleep(STREAM_RETRY_WAIT * attempt)
 
         usage = CallUsage(
             model=message.model,

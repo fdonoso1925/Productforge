@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { applyRecommended } from "@/lib/formats";
 import { once } from "@/lib/workflow";
 import { referenceKey } from "@/lib/reference";
 import { problemSchema } from "@/lib/schemas";
@@ -27,6 +28,10 @@ const EMPTY: Problem = {
 
 export function StepProblem({ state, update, nav }: StepProps) {
   const t = useTranslations("wizard.problem");
+  const tf = useTranslations("formats");
+  const pick = { format: state.format, extraFormats: state.extraFormats };
+  // Elegir un problema deja preseleccionado el formato que la IA recomienda para el principal.
+  const choose = (p: Problem) => update({ problem: p, ...applyRecommended(pick, p.recommended_format) });
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const tw = useTranslations("workflow");
@@ -39,14 +44,21 @@ export function StepProblem({ state, update, nav }: StepProps) {
     const key = JSON.stringify([scope, "problems", state.market, state.niche, referenceKey(state.reference)]);
     once(key, () => api.proposeProblems(state.niche, state.market, state.reference)).then(
       ({ problems }) => update(
-        { problems, problem: problems[0] ?? null },
+        {
+          problems,
+          problem: problems[0] ?? null,
+          ...applyRecommended(
+            { format: state.format, extraFormats: state.extraFormats },
+            problems[0]?.recommended_format,
+          ),
+        },
         (s) => !s.problems && s.niche === state.niche && s.market === state.market
           && referenceKey(s.reference) === referenceKey(state.reference),
       ),
       (e) => { if (active) setError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { active = false; };
-  }, [scope, state.problems, state.niche, state.market, state.reference, attempt, update]);
+  }, [scope, state.problems, state.niche, state.market, state.reference, state.format, state.extraFormats, attempt, update]);
 
   const load = () => {
     setError(null);
@@ -81,7 +93,7 @@ export function StepProblem({ state, update, nav }: StepProps) {
                 key={`${i}-${p.title}`}
                 type="button"
                 aria-pressed={selected}
-                onClick={() => update({ problem: p })}
+                onClick={() => choose(p)}
                 className={`flex flex-col gap-2 rounded-2xl border bg-card p-4 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
                   selected ? "border-primary bg-primary/8 ring-2 ring-primary/30" : "hover:border-primary/40"
                 }`}
@@ -98,6 +110,11 @@ export function StepProblem({ state, update, nav }: StepProps) {
                 <span className="text-sm text-muted-foreground">
                   <b>{t("result")}:</b> {p.promised_result} · {p.timeframe}
                 </span>
+                {p.recommended_format && (
+                  <span className="text-xs font-medium text-brand">
+                    {t("recommended", { format: tf(`${p.recommended_format}.name`) })}
+                  </span>
+                )}
               </button>
             );
           })}

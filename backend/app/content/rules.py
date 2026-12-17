@@ -27,6 +27,16 @@ MAIN_PAGES = (25, 40)
 SMALL_MAX_PAGES = 15
 
 
+def check_problems(proposals: BaseModel) -> list[str]:
+    """5 problemas, cada uno con el formato recomendado para el principal y su razón."""
+    problems = getattr(proposals, "problems", [])
+    errors = [] if len(problems) == 5 else ["Devuelve exactamente 5 problemas."]
+    for i, p in enumerate(problems):
+        if p.recommended_format is None or not p.format_reason.strip():
+            errors.append(f"problems[{i}]: indica recommended_format y format_reason.")
+    return errors
+
+
 def check_package_rules(outline: PackageOutline, request: PackageRequest) -> list[str]:
     errors: list[str] = []
     main = outline.main
@@ -94,8 +104,9 @@ def check_package_rules(outline: PackageOutline, request: PackageRequest) -> lis
     return errors
 
 
-def check_content_rules(content: BaseModel) -> list[str]:
-    """Coherencia interna del contenido que los generadores de archivos necesitan."""
+def check_content_rules(content: BaseModel, role: str = "") -> list[str]:
+    """Coherencia interna del contenido que los generadores de archivos necesitan. `role` es el
+    de la pieza (`main` cambia los límites de las hojas imprimibles)."""
     match content:
         case GuideContent():
             if not content.chapters:
@@ -104,7 +115,7 @@ def check_content_rules(content: BaseModel) -> list[str]:
         case BlueprintContent():
             return _blueprint_visual_errors(content)
         case PrintableContent():
-            return _printable_errors(content)
+            return _printable_errors(content, main=role == "main")
         case ChecklistContent():
             return _visual_errors(content.visual, "visual", required=True)
         case MindMapContent():
@@ -204,14 +215,16 @@ def _blueprint_visual_errors(content: BlueprintContent) -> list[str]:
 
 
 PRINTABLE_PAGES = (4, 14)
+# El producto principal en hojas imprimibles: el comprador paga por cantidad de hojas listas.
+MAIN_PRINTABLE_PAGES = (30, 60)
 TRACKER_DAYS = (7, 14, 21, 28, 30, 31)
 
 
-def _printable_errors(content: PrintableContent) -> list[str]:
+def _printable_errors(content: PrintableContent, main: bool = False) -> list[str]:
     """Cada hoja debe poder imprimirse y completarse: lo que su tipo necesita para dibujarse."""
     from app.generators.printable import MAX_WORD, MIN_WORD, normalize_word, valid_words
 
-    lo, hi = PRINTABLE_PAGES
+    lo, hi = MAIN_PRINTABLE_PAGES if main else PRINTABLE_PAGES
     errors: list[str] = []
     if not lo <= len(content.pages) <= hi:
         errors.append(f"pages debe tener entre {lo} y {hi} hojas (tiene {len(content.pages)}).")

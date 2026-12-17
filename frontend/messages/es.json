@@ -199,7 +199,8 @@
       "titleField": "Problema",
       "edit": "Ajusta el problema elegido",
       "own": "Escribir mi propio problema",
-      "regenerate": "Proponer otros 5"
+      "regenerate": "Proponer otros 5",
+      "recommended": "Formato recomendado: {format}"
     },
     "format": {
       "heading": "Formatos del paquete",
@@ -207,7 +208,9 @@
       "main": "Principal",
       "included": "Incluido",
       "makeMain": "Hacer principal",
-      "summary": "Principal: {main}. El paquete incluirá además: {extras}."
+      "summary": "Principal: {main}. El paquete incluirá además: {extras}.",
+      "recommended": "Recomendado para este nicho: {format}.",
+      "useRecommended": "Usar el recomendado"
     },
     "template": {
       "heading": "Plantilla visual",

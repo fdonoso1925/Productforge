@@ -25,8 +25,14 @@ def font_path(fonts_dir: Path, family: str, weight: int) -> Path:
     return fonts_dir / family.replace(" ", "") / f"{weight}.ttf"
 
 
+# Fuentes que no vienen de una plantilla: las usan las hojas imprimibles en todas.
+# Andika (SIL) tiene las letras de alfabetización (a y g de un piso); Noto Emoji son
+# pictogramas de línea, monocromos, que además se pueden pintar.
+EXTRA_FONTS: dict[str, set[int]] = {"Andika": {400, 700}, "Noto Emoji": {400}}
+
+
 def required_fonts(templates_dir: Path) -> dict[str, set[int]]:
-    needed: dict[str, set[int]] = {}
+    needed: dict[str, set[int]] = {family: set(w) for family, w in EXTRA_FONTS.items()}
     for config in templates_dir.glob("*/template.json"):
         fonts = json.loads(config.read_text(encoding="utf-8"))["fonts"]
         for spec in fonts.values():

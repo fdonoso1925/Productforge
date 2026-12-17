@@ -69,6 +69,8 @@ def make_problem(**overrides) -> Problem:
         "timeframe": "60 dias",
         "why_pay": "Os juros custam mais que o produto em uma semana",
         "urgency": 5,
+        "recommended_format": "sheet",
+        "format_reason": "Quem está no vermelho precisa ver os números de cada mês numa planilha.",
     }
     return Problem(**{**data, **overrides})
 

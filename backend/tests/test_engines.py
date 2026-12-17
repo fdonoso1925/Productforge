@@ -7,9 +7,10 @@ from app.config import Settings
 from app.content.claude_client import LLMInvalidOutput
 from app.content.engines import ContentRejected, ContentService, EngineConfig
 from app.content.prompts import PromptLibrary
-from app.content.schemas import CommercialSheet, ProblemProposals
-from app.content.schemas.formats import GuideContent, MindMapContent
+from app.content.schemas import CommercialSheet, Format, ProblemProposals
+from app.content.schemas.formats import GuideContent, MindMapContent, PrintableContent
 from app.content.schemas.package import BonusValue, BumpOffer, PriceRange
+from app.generators.samples import PRINTABLE
 from tests.fakes import FakeLLM, FakeUsage, make_outline, make_problem, make_request
 
 USER = uuid4()
@@ -161,3 +162,32 @@ def test_es_latam_uses_spanish_prompts_and_usd() -> None:
     )
     assert "<datos_del_usuario>" in llm.calls[0].user
     assert "Latinoamérica" in llm.calls[0].system
+
+
+def test_each_problem_comes_with_a_recommended_main_format() -> None:
+    bare = make_problem(recommended_format=None, format_reason="")
+    llm = FakeLLM(
+        [ProblemProposals(problems=[bare] * 5), ProblemProposals(problems=[make_problem()] * 5)]
+    )
+    problems = run(service(llm).propose_problems(user_id=USER, niche="Pets", market="pt-BR"))
+    assert len(llm.calls) == 2  # sin recomendación, la IA lo vuelve a intentar con el error
+    assert "recommended_format" in llm.calls[1].user
+    assert all(p.recommended_format == Format.SHEET and p.format_reason for p in problems)
+    assert "recommended_format" in llm.calls[0].user  # el prompt enseña a elegirlo
+
+
+def test_a_main_printable_asks_for_30_to_60_sheets() -> None:
+    outline = make_outline()
+    main = outline.main.model_copy(update={"format": Format.PRINTABLE})
+    big = PRINTABLE.model_copy(
+        update={"pages": [PRINTABLE.pages[i % len(PRINTABLE.pages)] for i in range(32)]}
+    )
+    llm = FakeLLM([PRINTABLE, big])  # la primera trae pocas hojas para ser el principal
+    result = run(
+        service(llm).generate_item(
+            user_id=USER, product_id=PRODUCT, request=make_request(), outline=outline, item=main
+        )
+    )
+    assert isinstance(result, PrintableContent) and len(result.pages) == 32
+    assert "entre 30 e 60" in llm.calls[0].user
+    assert len(llm.calls) == 2
