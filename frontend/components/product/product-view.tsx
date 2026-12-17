@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Download,
   ExternalLink,
@@ -318,18 +319,27 @@ export function ProductView({
                           {tr(role)}
                           <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{group.length}</span>
                         </h2>
-                        <div className={role === "main" ? "grid gap-3" : "grid gap-3 md:grid-cols-2"}>
-                          {group.map((item) => (
-                            <ItemFiles
-                              key={item.id}
-                              item={item}
-                              featured={role === "main"}
-                              files={files.filter((f) => f.product_item_id === item.id)}
-                              onRegenerate={() => regenerate(item)}
-                              review={reviews[item.id]}
-                            />
-                          ))}
-                        </div>
+                        {role === "main" ? (
+                          <div className="grid gap-3">
+                            {group.map((item) => (
+                              <ItemFiles
+                                key={item.id}
+                                item={item}
+                                featured
+                                files={files.filter((f) => f.product_item_id === item.id)}
+                                onRegenerate={() => regenerate(item)}
+                                review={reviews[item.id]}
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          <ItemTable
+                            items={group}
+                            files={files}
+                            reviews={reviews}
+                            onRegenerate={regenerate}
+                          />
+                        )}
                       </section>
                     );
                   })}
@@ -577,9 +587,7 @@ function ItemFiles({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {pdf && <PreviewButton file={pdf} title={item.title} />}
-        {files.map((f) => (
-          <DownloadButton key={f.id} file={f} label={fileLabel(f, files)} />
-        ))}
+        <FileButtons files={files} />
         <span className="ml-auto">
           <ConfirmButton
             label={ta("regenerate")}
@@ -591,6 +599,131 @@ function ItemFiles({
       </div>
       {review && <ReviewNote review={review} />}
     </article>
+  );
+}
+
+/**
+ * Order bumps y bonus como tabla: una fila por pieza (nombre, formato, estado y nota) con sus
+ * archivos y acciones a la derecha. Se arma según el ancho de la columna (container query), así
+ * en pantallas angostas o junto al panel de calidad cada fila se apila en vez de apretarse.
+ */
+function ItemTable({
+  items,
+  files,
+  reviews,
+  onRegenerate,
+}: {
+  items: ItemRow[];
+  files: FileRow[];
+  reviews: Record<string, PieceReviewRecord>;
+  onRegenerate: (item: ItemRow) => void;
+}) {
+  const t = useTranslations("product.table");
+  const ta = useTranslations("product.actions");
+  const tf = useTranslations("formats");
+  const cols = "@2xl:grid-cols-[minmax(0,2fr)_minmax(0,0.7fr)_minmax(0,0.8fr)_minmax(0,1.6fr)]";
+  return (
+    <div className="glass @container rounded-2xl" role="table">
+      <div
+        role="row"
+        className={`hidden gap-4 rounded-t-2xl border-b bg-muted/40 px-4 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase @2xl:grid ${cols}`}
+      >
+        <span role="columnheader">{t("piece")}</span>
+        <span role="columnheader">{t("format")}</span>
+        <span role="columnheader">{t("status")}</span>
+        <span role="columnheader" className="text-right">
+          {t("files")}
+        </span>
+      </div>
+      {items.map((item, index) => {
+        const Icon = FORMAT_ICONS[item.format];
+        const own = files.filter((f) => f.product_item_id === item.id);
+        const pdf = own.find((f) => f.file_type === "pdf");
+        const review = reviews[item.id];
+        return (
+          <div
+            key={item.id}
+            role="row"
+            className={`grid grid-cols-1 gap-x-4 gap-y-3 px-4 py-3.5 transition-colors hover:bg-foreground/[0.03] @2xl:items-center ${cols} ${
+              index > 0 ? "border-t" : ""
+            }`}
+          >
+            <div role="cell" className="flex min-w-0 items-start gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/12 text-brand" aria-hidden>
+                <Icon className="size-4" />
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-xs font-semibold text-muted-foreground tabular-nums">#{index + 1}</span>
+                <h3 className="text-[15px] leading-snug font-semibold">{item.title}</h3>
+              </div>
+            </div>
+            <span role="cell" className="text-sm text-muted-foreground">
+              <span className="@2xl:hidden">{t("format")}: </span>
+              {tf(`${item.format}.name`)}
+            </span>
+            <span role="cell" className="flex flex-wrap items-center gap-2 text-xs">
+              <StatusBadge status={item.status} />
+              {review && <ScoreChip review={review} />}
+            </span>
+            <div role="cell" className="flex flex-wrap items-center gap-2 @2xl:justify-end">
+              {pdf && <PreviewButton file={pdf} title={item.title} />}
+              <FileButtons files={own} />
+              <ConfirmButton
+                label={ta("regenerate")}
+                confirmLabel={ta("regenerateConfirm")}
+                onConfirm={() => onRegenerate(item)}
+                icon={<RefreshCw aria-hidden />}
+              />
+            </div>
+            {review && (
+              <div role="cell" className="col-span-full">
+                <ReviewNote review={review} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Botones de descarga de una pieza en orden (PDF, XLSX, DOCX… y los CSV numerados). Si hay más de
+ * dos CSV (uno por pestaña de la planilla) van juntos en un menú «CSV (n)» para no inflar la fila.
+ */
+function FileButtons({ files }: { files: FileRow[] }) {
+  const tv = useTranslations("product.viewer");
+  const sorted = [...files].sort(
+    (a, b) =>
+      Number(a.file_type !== "pdf") - Number(b.file_type !== "pdf") ||
+      Number(a.file_type === "csv") - Number(b.file_type === "csv") ||
+      a.file_type.localeCompare(b.file_type) ||
+      a.storage_path.localeCompare(b.storage_path, undefined, { numeric: true }),
+  );
+  const csv = sorted.filter((f) => f.file_type === "csv");
+  const grouped = csv.length > 2;
+  return (
+    <>
+      {sorted
+        .filter((f) => !grouped || f.file_type !== "csv")
+        .map((f) => (
+          <DownloadButton key={f.id} file={f} label={fileLabel(f, files)} />
+        ))}
+      {grouped && (
+        <details className="group relative">
+          <summary className="inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm font-medium marker:hidden hover:bg-muted">
+            <Download className="size-4" aria-hidden />
+            {tv("csvGroup", { count: csv.length })}
+            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="absolute right-0 z-20 mt-1 flex w-max flex-col gap-1 rounded-xl border bg-popover p-1.5 shadow-lg">
+            {csv.map((f) => (
+              <DownloadButton key={f.id} file={f} label={fileLabel(f, files)} />
+            ))}
+          </div>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -788,7 +921,7 @@ function fileLabel(file: FileRow, siblings: FileRow[]): string {
   const same = siblings.filter((f) => f.file_type === file.file_type);
   const type = file.file_type.toUpperCase();
   if (same.length < 2) return type;
-  const sorted = [...same].sort((a, b) => a.storage_path.localeCompare(b.storage_path));
+  const sorted = [...same].sort((a, b) => a.storage_path.localeCompare(b.storage_path, undefined, { numeric: true }));
   return `${type} ${sorted.findIndex((f) => f.id === file.id) + 1}`;
 }
 
