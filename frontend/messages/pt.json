@@ -754,7 +754,9 @@
       "styleColor": "Colorida",
       "styleColorHint": "Seu logo com as cores dele e o nome sobre uma pílula escura. Fica bem em qualquer foto.",
       "styleMono": "Marca d'água",
-      "styleMonoHint": "Logo e nome em branco translúcido, sem cores nem fundo. Mais discreta."
+      "styleMonoHint": "Logo e nome em branco translúcido, sem cores nem fundo. Mais discreta.",
+      "altLogo": "Segunda imagem",
+      "altLogoHint": "Opcional: seu logo na versão para marca d'água (p. ex. em cinza). Se enviar, o estilo «Marca d'água» usa ela no lugar do logo colorido."
     }
   },
   "ads": {

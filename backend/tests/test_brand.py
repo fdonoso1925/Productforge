@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 from app.brand import (
     Brand,
     InvalidLogo,
+    alt_logo_path,
     apply_watermark,
     logo_path,
     process_logo,
@@ -118,7 +119,13 @@ def test_brand_api_saves_name_logo_and_switch() -> None:
     w = World()
     c = w.client
     empty = c.get("/brand").json()
-    assert empty == {"name": "", "watermark": True, "style": "color", "logo_url": None}
+    assert empty == {
+        "name": "",
+        "watermark": True,
+        "style": "color",
+        "logo_url": None,
+        "alt_logo_url": None,
+    }
 
     saved = c.put("/brand", json={"name": "  Info   Hub ", "watermark": True}).json()
     assert saved["name"] == "Info Hub"
@@ -162,3 +169,31 @@ def test_brand_api_saves_the_watermark_style() -> None:
     assert c.get("/brand").json()["style"] == "color"
     assert c.put("/brand", json={"name": "X", "style": "mono"}).json()["style"] == "mono"
     assert c.put("/brand", json={"name": "X", "style": "neon"}).status_code == 422
+
+
+def test_the_second_image_is_saved_apart_and_used_by_the_mono_watermark() -> None:
+    w = World()
+    c = w.client
+    assert c.get("/brand").json()["alt_logo_url"] is None
+    up = c.post("/brand/logo/alt", content=logo_on_white(), headers=IMAGE_HEADERS)
+    assert up.status_code == 200 and up.json()["alt_logo_url"] and up.json()["logo_url"] is None
+    assert alt_logo_path(USER) in w.deps.storage.objects
+    assert c.post("/brand/logo/alt", content=b"no", headers=IMAGE_HEADERS).status_code == 422
+    assert c.delete("/brand/logo/alt").json()["alt_logo_url"] is None
+
+
+def test_mono_uses_the_second_image_when_there_is_one() -> None:
+    main = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    ImageDraw.Draw(main).rectangle((0, 0, 299, 299), fill=(255, 0, 0, 255))  # cuadrado lleno
+    alt = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    ImageDraw.Draw(alt).ellipse((0, 0, 299, 299), fill=(120, 120, 120, 255))  # círculo
+    base = Image.new("RGB", (800, 800), "black")
+    only_main = apply_watermark(base, Brand(logo=main, style="mono"), corner="bottom-right")
+    with_alt = apply_watermark(
+        base, Brand(logo=main, alt_logo=alt, style="mono"), corner="bottom-right"
+    )
+    assert only_main.tobytes() != with_alt.tobytes()
+    # El color nunca usa la segunda imagen.
+    color = apply_watermark(base, Brand(logo=main), corner="bottom-right")
+    color_alt = apply_watermark(base, Brand(logo=main, alt_logo=alt), corner="bottom-right")
+    assert color.tobytes() == color_alt.tobytes()

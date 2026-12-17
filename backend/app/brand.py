@@ -66,15 +66,24 @@ class InvalidLogo(ValueError):
 class Brand:
     name: str = ""
     logo: Image.Image | None = None  # RGBA
+    # Segunda imagen (opcional): la versión del logo para la marca de agua sin colores. Si está,
+    # el estilo «mono» la usa en vez de quitarle los colores al logo principal.
+    alt_logo: Image.Image | None = None
     watermark: bool = True
     style: str = "color"  # "color" (pastilla con el logo a color) | "mono" (blanco translúcido)
 
     def active(self) -> bool:
-        return self.watermark and (self.logo is not None or bool(self.name.strip()))
+        return self.watermark and (
+            self.logo is not None or self.alt_logo is not None or bool(self.name.strip())
+        )
 
 
 def logo_path(user_id: UUID | str) -> str:
     return f"{user_id}/brand/logo.png"
+
+
+def alt_logo_path(user_id: UUID | str) -> str:
+    return f"{user_id}/brand/logo-alt.png"
 
 
 def settings_path(user_id: UUID | str) -> str:
@@ -168,6 +177,13 @@ async def load_brand(storage: Any, user_id: UUID | str) -> Brand | None:
         found = True
     except Exception:  # noqa: S110 — sin logo
         pass
+    try:
+        brand.alt_logo = Image.open(
+            io.BytesIO(await storage.download(alt_logo_path(user_id)))
+        ).convert("RGBA")
+        found = True
+    except Exception:  # noqa: S110 — sin segunda imagen
+        pass
     return brand if found and brand.active() else None
 
 
@@ -193,11 +209,12 @@ def _mono_badge(brand: Brand, height: int) -> Image.Image:
     """Logo + nombre en blanco translúcido, sin fondo: una marca de agua."""
     pad = max(3, round(height * 0.12))
     logo = None
-    if brand.logo is not None:
+    source = brand.alt_logo if brand.alt_logo is not None else brand.logo
+    if source is not None:
         inner = height - 2 * pad
-        scale = inner / brand.logo.height
-        logo = _mono_logo(brand.logo).resize(
-            (max(1, round(brand.logo.width * scale)), inner), Image.Resampling.LANCZOS
+        scale = inner / source.height
+        logo = _mono_logo(source).resize(
+            (max(1, round(source.width * scale)), inner), Image.Resampling.LANCZOS
         )
     name = brand.name.strip()
     font = _font(max(8, round(height * 0.44)))

@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { AppMark } from "@/components/brand/app-mark";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { LocaleSwitch } from "@/components/locale-switch";
 import { Link } from "@/i18n/navigation";
@@ -17,9 +17,7 @@ export default async function PrivacyPage({ params }: PageProps<"/[locale]/priva
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-5 py-12 md:py-16">
       <header className="flex flex-col gap-2">
         <Link href="/" className="mb-4 flex w-fit items-center gap-2.5 font-heading text-[17px] font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-gradient-primary text-white shadow-glow" aria-hidden>
-            <Sparkles className="size-[18px]" />
-          </span>
+          <AppMark />
           {tApp("name")}
         </Link>
         <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">{t("title")}</h1>

@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
         overrides={
             "/cover-images": MAX_BYTES + 64 * 1024,
             "/brand/logo": MAX_BYTES + 64 * 1024,
+            "/brand/logo/alt": MAX_BYTES + 64 * 1024,
             "/ads/results/import": REPORT_MAX_BYTES + 64 * 1024,
         },
     )

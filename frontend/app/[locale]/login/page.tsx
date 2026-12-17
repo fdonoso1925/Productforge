@@ -1,5 +1,6 @@
-import { Gauge, Layers, Megaphone, Sparkles } from "lucide-react";
+import { Gauge, Layers, Megaphone } from "lucide-react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { AppMark, BrandLogo } from "@/components/brand/app-mark";
 import { LocaleSwitch } from "@/components/locale-switch";
 import { Link } from "@/i18n/navigation";
 import { safeNextPath } from "@/lib/redirect";
@@ -23,12 +24,11 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
       {/* Formulario */}
       <section className="flex flex-col px-6 py-8 sm:px-12">
         <div className="flex items-center gap-2.5 font-heading text-[17px] font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-gradient-primary text-white shadow-glow" aria-hidden>
-            <Sparkles className="size-[18px]" />
-          </span>
+          <AppMark />
           {tApp("name")}
         </div>
         <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center gap-8 py-12">
+          <BrandLogo className="w-36 self-center sm:w-44" />
           <div className="flex flex-col gap-2">
             <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">{t("title")}</h1>
             <p className="text-[15px] text-muted-foreground">{t("subtitle")}</p>

@@ -21,6 +21,7 @@ import { useTranslations } from "next-intl";
 import { useLinkStatus } from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { cn } from "cn";
+import { AppMark } from "@/components/brand/app-mark";
 import { Tip } from "@/components/ui/tooltip";
 import { Link, usePathname } from "@/i18n/navigation";
 import { formatUsd } from "@/lib/ai-cost";
@@ -69,9 +70,7 @@ export function Logo({ collapsible }: { collapsible: boolean }) {
   const t = useTranslations("shell");
   return (
     <Link href="/" className="flex items-center gap-2.5 rounded-lg px-1.5 py-1 font-heading text-[17px] font-bold tracking-tight">
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-primary text-white shadow-glow" aria-hidden>
-        <Sparkles className="size-[18px]" />
-      </span>
+      <AppMark />
       <span className={cn("truncate", collapsible && "collapsed:sr-only")}>{t("brand")}</span>
     </Link>
   );

@@ -22,7 +22,6 @@ export function BrandCard() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -117,7 +116,11 @@ export function BrandCard() {
                     style === option ? "border-primary bg-primary/8" : "hover:bg-foreground/5",
                   )}
                 >
-                  <MarkSample style={option} name={name.trim() || t("title")} logo={brand?.logo_url ?? null} />
+                  <MarkSample
+                    style={option}
+                    name={name.trim() || t("title")}
+                    logo={(option === "mono" ? brand?.alt_logo_url : null) ?? brand?.logo_url ?? null}
+                  />
                   <span className="text-sm font-medium">{t(option === "color" ? "styleColor" : "styleMono")}</span>
                   <span className="text-xs text-muted-foreground">
                     {t(option === "color" ? "styleColorHint" : "styleMonoHint")}
@@ -138,45 +141,23 @@ export function BrandCard() {
           <p className="text-xs text-muted-foreground">{t("appliesNext")}</p>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t("logo")}</span>
-          <div className="grid size-36 place-items-center overflow-hidden rounded-xl border bg-foreground/5 p-3">
-            {brand?.logo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage
-              <img src={brand.logo_url} alt={t("logo")} className="max-h-full max-w-full object-contain" />
-            ) : (
-              <ImageUp className="size-8 text-muted-foreground" aria-hidden />
-            )}
-          </div>
-          <input
-            ref={file}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="sr-only"
-            aria-label={t("upload")}
-            onChange={(e) => {
-              const picked = e.target.files?.[0];
-              e.target.value = "";
-              if (picked) void run(() => api.uploadBrandLogo(picked));
-            }}
+        <div className="flex gap-4">
+          <LogoSlot
+            label={t("logo")}
+            hint={t("logoHint")}
+            url={brand?.logo_url ?? null}
+            busy={busy}
+            onUpload={(f) => void run(() => api.uploadBrandLogo(f))}
+            onRemove={() => void run(() => api.deleteBrandLogo())}
           />
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => file.current?.click()}>
-              {busy ? t("uploading") : brand?.logo_url ? t("replace") : t("upload")}
-            </Button>
-            {brand?.logo_url && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                aria-label={t("remove")}
-                onClick={() => void run(() => api.deleteBrandLogo())}
-              >
-                <Trash2 className="size-4" aria-hidden />
-              </Button>
-            )}
-          </div>
-          <p className="max-w-36 text-xs text-muted-foreground">{t("logoHint")}</p>
+          <LogoSlot
+            label={t("altLogo")}
+            hint={t("altLogoHint")}
+            url={brand?.alt_logo_url ?? null}
+            busy={busy}
+            onUpload={(f) => void run(() => api.uploadBrandAltLogo(f))}
+            onRemove={() => void run(() => api.deleteBrandAltLogo())}
+          />
         </div>
       </div>
       {error && <ErrorBox message={error} />}
@@ -208,6 +189,62 @@ function MarkSample({ style, name, logo }: { style: WatermarkStyle; name: string
         )}
         <span className="max-w-32 truncate">{name}</span>
       </span>
+    </div>
+  );
+}
+
+/** Un espacio de imagen de la marca: vista previa, subir o cambiar, y quitar. */
+function LogoSlot({
+  label,
+  hint,
+  url,
+  busy,
+  onUpload,
+  onRemove,
+}: {
+  label: string;
+  hint: string;
+  url: string | null;
+  busy: boolean;
+  onUpload: (file: File) => void;
+  onRemove: () => void;
+}) {
+  const t = useTranslations("settings.brand");
+  const file = useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex w-36 flex-col gap-2">
+      <span className="text-sm font-medium">{label}</span>
+      <div className="grid size-36 place-items-center overflow-hidden rounded-xl border bg-foreground/5 p-3">
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage
+          <img src={url} alt={label} className="max-h-full max-w-full object-contain" />
+        ) : (
+          <ImageUp className="size-8 text-muted-foreground" aria-hidden />
+        )}
+      </div>
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="sr-only"
+        aria-label={`${label}: ${t("upload")}`}
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          e.target.value = "";
+          if (picked) onUpload(picked);
+        }}
+      />
+      <div className="flex gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => file.current?.click()}>
+          {busy ? t("uploading") : url ? t("replace") : t("upload")}
+        </Button>
+        {url && (
+          <Button variant="ghost" size="sm" disabled={busy} aria-label={`${label}: ${t("remove")}`} onClick={onRemove}>
+            <Trash2 className="size-4" aria-hidden />
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   );
 }
