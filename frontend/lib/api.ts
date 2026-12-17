@@ -228,6 +228,14 @@ export const api = {
       headers: { "Content-Type": file.type || "application/octet-stream" },
     }),
   deleteBrandLogo: () => call<BrandSettings>("/brand/logo", { method: "DELETE" }),
+  /** Segunda imagen: el logo en versión para la marca de agua sin colores. */
+  uploadBrandAltLogo: (file: File) =>
+    call<BrandSettings>("/brand/logo/alt", {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    }),
+  deleteBrandAltLogo: () => call<BrandSettings>("/brand/logo/alt", { method: "DELETE" }),
   /** Muestra de un estilo con la paleta de la plantilla (SVG público). */
   artPreviewUrl: (style: string, templateId: string) =>
     `${env.apiUrl}/cover/art/${style}.svg?template=${encodeURIComponent(templateId)}&background=true`,
@@ -471,4 +479,6 @@ export interface BrandSettings {
   /** "color": pastilla oscura con el logo a color · "mono": blanco translúcido, sin fondo. */
   style: WatermarkStyle;
   logo_url: string | null;
+  /** Segunda imagen (versión para marca de agua); la usa el estilo "mono" si existe. */
+  alt_logo_url: string | null;
 }

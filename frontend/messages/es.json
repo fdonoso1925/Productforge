@@ -754,7 +754,9 @@
       "styleColor": "A color",
       "styleColorHint": "Tu logo con sus colores y el nombre sobre una pastilla oscura. Se ve bien en cualquier foto.",
       "styleMono": "Marca de agua",
-      "styleMonoHint": "Logo y nombre en blanco translúcido, sin colores ni fondo. Más discreta."
+      "styleMonoHint": "Logo y nombre en blanco translúcido, sin colores ni fondo. Más discreta.",
+      "altLogo": "Segunda imagen",
+      "altLogoHint": "Opcional: tu logo en versión para marca de agua (p. ej. en gris). Si la subes, el estilo «Marca de agua» la usa en vez del logo a color."
     }
   },
   "ads": {
