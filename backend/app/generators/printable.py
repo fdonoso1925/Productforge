@@ -18,10 +18,16 @@ from typing import ClassVar
 
 from app.content.schemas import Format
 from app.content.schemas.formats import PrintableContent, PrintablePage
-from app.generators.base import FileArtifact, RenderContext, artifact, register
+from app.generators.base import (
+    FileArtifact,
+    RenderContext,
+    artifact,
+    fit_cover_text,
+    register,
+)
 from app.generators.cover import legible
 from app.generators.glyphs import guide_svg, picture_svg, trace_svg
-from app.generators.render import html_to_document
+from app.generators.render import html_to_document, html_to_pdf, join_pdfs
 from app.templates_engine.model import Template
 
 LABELS = {
@@ -242,4 +248,24 @@ class PrintablePdf:
     def generate(
         self, content: PrintableContent, template: Template, ctx: RenderContext
     ) -> list[FileArtifact]:
-        return [artifact(ctx, "pdf", fitted_pdf(content, template, ctx))]
+        sheets = fitted_pdf(content, template, ctx)
+        if ctx.role == "main":
+            # Como producto principal abre con la portada de la plantilla: la misma que se ve en
+            # los mockups y la imagen de Hotmart. Va en un PDF aparte, así la «Folha N» de las
+            # hojas no cambia. De la portada se usa solo la 1ª página (detrás deja una en blanco).
+            sheets = join_pdfs(cover_pdf(content, template, ctx), sheets, first_pages=1)
+        return [artifact(ctx, "pdf", sheets)]
+
+
+def cover_pdf(content: PrintableContent, template: Template, ctx: RenderContext) -> bytes:
+    """La portada de la pieza con el diseño de la plantilla (arte, imagen propia o foto del tema),
+    con el mismo texto que la portada de los mockups (`product_cover_png`)."""
+    cover = {
+        "product_name": ctx.product_name,
+        "subtitle": ctx.promise[:140],
+        "promise": ctx.promise,
+        **ctx.cover_extra,
+        "title": content.title,
+    }
+    html = template.render_html("cover_page", c=None, ctx=ctx, cover=fit_cover_text(cover))
+    return html_to_pdf(html, template.base_dir)

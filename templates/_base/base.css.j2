@@ -266,7 +266,7 @@ ol.steps li::before { content: counter(step); position: absolute; left: 0; top: 
 .cols > div { flex: 1; }
 .badge { display: inline-block; background: var(--primary); color: var(--on-primary); font-weight: 700;
   border-radius: var(--radius); padding: 1mm 3mm; font-size: 9pt; }
-.copy { border: 1pt dashed var(--muted); border-radius: var(--radius); padding: 4mm; margin: 2mm 0 1mm; white-space: pre-wrap; background: var(--bg); }
+.copy { border: 1pt dashed var(--muted); border-radius: var(--radius); padding: 4mm; margin: 2mm 0 1mm; white-space: pre-wrap; background: var(--bg); break-inside: avoid; }
 .map-page { page: landscape; }
 .map-page img { display: block; margin: 0 auto; }
 {{ t.extra_css }}

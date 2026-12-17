@@ -56,3 +56,22 @@ def pdf_page_to_png(pdf: bytes, page: int = 0, width: int = 1200) -> bytes:
 def pdf_page_count(pdf: bytes) -> int:
     with pdf_document(pdf) as document:
         return len(document)
+
+
+def join_pdfs(first: bytes, second: bytes, first_pages: int | None = None) -> bytes:
+    """Un PDF con las páginas de `first` (solo las `first_pages` primeras, si se indica) y después
+    las de `second` (p. ej. portada + hojas)."""
+    with _pdfium_lock:
+        target = pdfium.PdfDocument(first)
+        source = pdfium.PdfDocument(second)
+        try:
+            if first_pages is not None:
+                for index in range(len(target) - 1, first_pages - 1, -1):
+                    target.del_page(index)
+            target.import_pages(source)
+            out = io.BytesIO()
+            target.save(out)
+            return out.getvalue()
+        finally:
+            source.close()
+            target.close()

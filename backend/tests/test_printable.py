@@ -492,3 +492,18 @@ def test_single_letters_get_start_dots_and_arrows_words_only_dots() -> None:
     word = trace_svg("DADO", FONTS, "#C2410C")
     assert f'fill="{START}"' in letters and f'stroke="{START}"' in letters  # punto + flecha
     assert f'fill="{START}"' in word and f'stroke="{START}"' not in word  # solo el punto
+
+
+def test_as_main_product_it_opens_with_the_template_cover_and_keeps_the_sheet_numbers() -> None:
+    """Como principal lleva la portada de la plantilla (la de los mockups) en UNA página antes de
+    las hojas; como bump o bonus, no. La «Folha N» de las hojas no cambia."""
+    from app.generators.render import pdf_page_count
+
+    [bonus] = generate_files(Format.PRINTABLE, PRINTABLE, DEFAULT, ctx())
+    main_ctx = RenderContext(
+        market="es-LATAM", role="main", slug="pack", product_name="Producto", promise="Promesa"
+    )
+    [main] = generate_files(Format.PRINTABLE, PRINTABLE, DEFAULT, main_ctx)
+    assert pdf_page_count(main.content) == pdf_page_count(bonus.content) + 1
+    first = pdf_text(main.content).split("Mis gastos de la semana")[0]
+    assert PRINTABLE.title in first and "Producto" in first
