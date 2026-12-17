@@ -25,15 +25,20 @@ type Props = {
   size?: "sm" | "md" | "lg";
   /** Imagen elegida para la tarjeta (URL firmada): reemplaza al dibujo. */
   image?: string | null;
+  /** Con imagen, mostrarla cuadrada (como es) en vez de en la tarjeta 3:4. */
+  square?: boolean;
   children?: React.ReactNode;
 };
 
-export function Cover({ seed, title, label, className, size = "md", image, children }: Props) {
+export function Cover({ seed, title, label, className, size = "md", image, square = false, children }: Props) {
   const { bg, orb } = paletteFor(seed);
   if (image) {
     // La imagen es cuadrada y la tarjeta 3:4: la misma imagen, difuminada, rellena arriba y abajo.
     return (
-      <div className={cn("relative aspect-[3/4] overflow-hidden rounded-xl", className)} style={{ background: bg }}>
+      <div
+        className={cn("relative overflow-hidden rounded-xl", square ? "aspect-square" : "aspect-[3/4]", className)}
+        style={{ background: bg }}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage */}
         <img src={image} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-70 blur-2xl" />
         {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage */}

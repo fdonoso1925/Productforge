@@ -41,8 +41,13 @@ export function DetailHero({ backHref, backLabel, cover, chips, title, descripti
             title={cover.title}
             label={cover.label}
             image={cover.image}
+            square={Boolean(cover.image)}
             size="sm"
-            className="w-20 shrink-0 shadow-pop sm:w-28 [&>span:last-of-type]:text-[11px]"
+            className={
+              cover.image
+                ? "w-36 shrink-0 shadow-pop sm:w-48 lg:w-56"
+                : "w-20 shrink-0 shadow-pop sm:w-28 [&>span:last-of-type]:text-[11px]"
+            }
           />
           <div className="flex min-w-0 flex-col gap-2.5">
             {chips && <div className="flex flex-wrap items-center gap-2">{chips}</div>}
