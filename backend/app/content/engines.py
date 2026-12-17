@@ -85,6 +85,12 @@ class EngineConfig:
     model_content: str
     effort: str = "high"
     max_attempts: int = 3
+    # Order bumps y bonus (piezas secundarias). Vacío = el mismo modelo que el principal.
+    model_secondary: str = ""
+
+    def model_for(self, role: str) -> str:
+        """El principal con el modelo de contenido (Opus); bumps y bonus con el secundario."""
+        return self.model_content if role == "main" else self.model_secondary or self.model_content
 
 
 @dataclass
@@ -254,7 +260,7 @@ class ContentService:
             task=task,
             data=data,
             schema=FORMAT_SCHEMAS[item.format],
-            model=self.config.model_content,
+            model=self.config.model_for(item.role),
             max_tokens=64_000 if item.role == "main" else 32_000,
             check=lambda content: rules.check_content_rules(content, role=item.role),
         )

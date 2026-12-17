@@ -167,6 +167,7 @@ def build_services(settings: Settings) -> Services:
         config=EngineConfig(
             model_outline=settings.claude_model_outline,
             model_content=settings.claude_model_content,
+            model_secondary=settings.claude_model_secondary,
             effort=settings.claude_effort,
         ),
     )

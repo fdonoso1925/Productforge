@@ -191,3 +191,26 @@ def test_a_main_printable_asks_for_30_to_60_sheets() -> None:
     assert isinstance(result, PrintableContent) and len(result.pages) == 32
     assert "entre 30 e 60" in llm.calls[0].user
     assert len(llm.calls) == 2
+
+
+def test_bumps_and_bonuses_use_the_secondary_model() -> None:
+    from dataclasses import replace
+
+    from app.generators.samples import SAMPLES
+
+    outline = make_outline()
+    llm = FakeLLM([SAMPLES[outline.main.format], SAMPLES[outline.order_bumps[0].format]])
+    svc = service(llm)
+    svc.config = replace(svc.config, model_secondary="claude-sonnet-5-5")
+    for item in (outline.main, outline.order_bumps[0]):
+        run(
+            svc.generate_item(
+                user_id=USER, product_id=PRODUCT, request=make_request(), outline=outline, item=item
+            )
+        )
+    assert [c.model for c in llm.calls] == ["claude-opus-5-5", "claude-sonnet-5-5"]
+
+
+def test_without_a_secondary_model_everything_uses_the_content_model() -> None:
+    config = EngineConfig(model_outline="o", model_content="c")
+    assert config.model_for("main") == config.model_for("bonus") == "c"
