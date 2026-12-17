@@ -188,6 +188,74 @@ def test_insights_follow_the_pagination() -> None:
     assert [r["ad_id"] for r in rows] == ["1", "2"]
 
 
+def test_ad_reviews_reads_each_ad_by_id_without_the_ids_parameter(monkeypatch) -> None:
+    """v26+ rechaza `GET /?ids=...`: cada anuncio se lee por su id, con concurrencia acotada."""
+    import app.ads.meta.client as client_module
+
+    monkeypatch.setattr(client_module, "REVIEW_CONCURRENCY", 2)
+    seen: list[httpx.Request] = []
+    active = peak = 0
+    feedback = {"global": {"Afirmaciones engañosas": "Promete un resultado"}}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal active, peak
+        seen.append(request)
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        ad_id = request.url.path.rsplit("/", 1)[-1]
+        if ad_id == "gone":
+            return httpx.Response(
+                400, json={"error": {"message": "Object does not exist", "code": 100}}
+            )
+        body = {"id": ad_id, "effective_status": "PAUSED"}
+        if ad_id == "a2":
+            body |= {"effective_status": "DISAPPROVED", "ad_review_feedback": feedback}
+        return httpx.Response(200, json=body)
+
+    reviews = run(make_client(handler).ad_reviews(["a1", "a2", "a3", "gone", "a1"]))
+    assert reviews == {
+        "a1": {"status": "PAUSED", "reasons": []},
+        "a2": {
+            "status": "DISAPPROVED",
+            "reasons": [{"policy": "Afirmaciones engañosas", "detail": "Promete un resultado"}],
+        },
+        "a3": {"status": "PAUSED", "reasons": []},
+    }
+    assert all(r.method == "GET" and "ids" not in r.url.params for r in seen)
+    assert sorted(r.url.path.rsplit("/", 1)[-1] for r in seen) == ["a1", "a2", "a3", "gone"]
+    assert all(r.url.params["fields"] == "effective_status,ad_review_feedback" for r in seen)
+    assert peak <= 2
+
+
+def test_ad_reviews_retries_rate_limits_and_raises_other_errors(monkeypatch) -> None:
+    import app.ads.meta.client as client_module
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(client_module.asyncio, "sleep", no_sleep)
+    calls = {"n": 0}
+
+    def limited(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(400, json={"error": {"message": "limit", "code": 17}})
+        return httpx.Response(200, json={"effective_status": "ACTIVE"})
+
+    assert run(make_client(limited).ad_reviews(["a1"])) == {
+        "a1": {"status": "ACTIVE", "reasons": []}
+    }
+    assert calls["n"] == 2
+
+    def broken(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"message": "bad token", "code": 190}})
+
+    with pytest.raises(MetaError):
+        run(make_client(broken).ad_reviews(["a1"]))
+
+
 def test_unconfigured_client_never_calls_meta() -> None:
     def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover
         raise AssertionError("no debe llamar a Meta")
