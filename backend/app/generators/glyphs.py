@@ -1,8 +1,9 @@
 """Letras para repasar y pictogramas de las hojas imprimibles, como SVG dibujado por el código.
 
-- Las letras salen de Andika (SIL, OFL), la fuente de alfabetización: «a» y «g» de un piso. Se
-  toma el contorno de cada glifo con fontTools y se dibuja con trazo de puntos sobre una pauta de
-  caderno (línea de las mayúsculas, de la x punteada, base y descendente).
+- Las letras para repasar son de TRAZO ÚNICO (`strokes.py`, Hershey): la línea central de la
+  letra, no su contorno. El modelo va en tinta; las repeticiones, en puntos sobre la misma línea, y
+  la primera lleva el punto verde de inicio de cada trazo y, en letras sueltas, su flecha.
+  Todo sobre una pauta de caderno (mayúsculas, x punteada, base y descendente).
 - Los pictogramas salen de Noto Emoji (OFL), monocromo y de línea: el dibujo se puede pintar. Se
   dibuja el contorno del glifo; no se depende de las fuentes de emoji del sistema (que saldrían a
   color y distintas en cada máquina).
@@ -10,6 +11,7 @@
 Todo es determinista y sin red; el texto nunca entra al SVG sin pasar por los glifos.
 """
 
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -19,13 +21,14 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.ttLib import TTFont
 
-LETTERS = ("Andika", 400)
+from app.generators import strokes
+
 PICTURES = ("Noto Emoji", 400)
 VARIATION = {0xFE0E, 0xFE0F}
 
-ROW_MM = 19.0  # alto de una línea de repaso
+ROW_MM = 21.0  # alto de una línea de repaso
 WIDTH_MM = 182.0  # ancho útil de la hoja A4 con los márgenes de la plantilla
-GAP_EM = 0.55  # espacio entre repeticiones de la palabra
+GAP = 16.0  # espacio entre repeticiones de la palabra (unidades Hershey)
 # Algunos glifos de Noto Emoji son macizos (oso, manzana): tiñen más de esta fracción de su caja.
 # Esos se dibujan en contorno (blanco con borde) para que se puedan pintar; los de línea, tal cual.
 SOLID = 0.46
@@ -103,106 +106,122 @@ def solidity(font: TTFont, char: str) -> float:
     return abs(area.value) / box if box else 0.0
 
 
-@dataclass(frozen=True)
-class Metrics:
-    upm: int
-    cap: int
-    x: int
-    descent: int
+K = 10  # unidades Hershey → unidades del SVG (para enteros con decimales cortos)
+TOP, BOTTOM = -17.0, 17.5  # alto de la fila: acentos arriba, descendentes abajo
+INK_WIDTH, DOT_WIDTH, DOT_GAP = 2.4, 1.7, 2.7
+PAD = 1.6  # margen a los lados: el trazo grueso del modelo no se corta en el borde
+START = "#16a34a"  # verde «empieza aquí»
+DOTTED = "#6b7280"
 
 
-def _metrics(font: TTFont) -> Metrics:
-    os2 = font["OS/2"]
-    upm = font["head"].unitsPerEm
-    cap = getattr(os2, "sCapHeight", 0) or int(upm * 0.7)
-    x = getattr(os2, "sxHeight", 0) or int(upm * 0.48)
-    return Metrics(upm, cap, x, abs(font["hhea"].descent))
+def _row_width(width: float) -> tuple[float, list[float]]:
+    """Ancho de la fila (en unidades Hershey) y dónde empieza cada copia de la palabra. Una
+    palabra larga se achica (hasta 1,5×) para llevar el modelo y dos repeticiones; si no, una."""
+    view = WIDTH_MM / ROW_MM * (BOTTOM - TOP)
+    base = view
+    for copies, limit in ((3, 1.5), (2, 2.0)):
+        need = copies * width + (copies - 1) * GAP
+        if need <= base * limit:
+            view = max(base, need)
+            break
+    else:
+        view = max(base, width)
+    starts = [0.0]
+    while width and starts[-1] + 2 * width + GAP <= view + 0.01:
+        starts.append(starts[-1] + width + GAP)
+    return view, starts
 
 
-def _word(font: TTFont, text: str) -> tuple[list[tuple[int, Glyph]], int]:
-    """Glifos de la palabra con su posición x; los caracteres que la fuente no tiene se saltan."""
-    placed: list[tuple[int, Glyph]] = []
-    x = 0
-    space = _glyph(font, " ")
-    for char in text:
-        glyph = _glyph(font, char)
-        if glyph is None:
-            continue
-        if char == " " and space:
-            x += space.advance
-            continue
-        placed.append((x, glyph))
-        x += glyph.advance
-    return placed, x
+def _marker(stroke: list[tuple[float, float]], guided: bool) -> str:
+    """Punto verde de inicio y, en las filas de letras sueltas, una flecha con la dirección del
+    trazo, a un costado del comienzo para no tapar los puntos. (Sin números de orden: en letras
+    como E o B varios trazos empiezan casi en el mismo lugar y se amontonaban.)"""
+    (x0, y0) = stroke[0]
+    far = next(
+        (p for p in stroke[1:] if math.dist(p, stroke[0]) >= 2.5),
+        stroke[-1] if len(stroke) > 1 else None,
+    )
+    radius = (1.6 if guided else 1.2) * K
+    out = f'<circle cx="{x0 * K:.0f}" cy="{y0 * K:.0f}" r="{radius:.0f}" fill="{START}"/>'
+    if not guided:
+        return out
+    if far is not None and math.dist(far, stroke[0]) > 0.5:
+        dx, dy = far[0] - x0, far[1] - y0
+        n = math.hypot(dx, dy)
+        ux, uy = dx / n, dy / n
+        px, py = -uy, ux  # perpendicular
+        if px > 0 or (px == 0 and py > 0):  # siempre del lado izquierdo/arriba del trazo
+            px, py = -px, -py
+        bx, by = x0 + px * 3.0, y0 + py * 3.0
+        tip = (bx + ux * 4.2, by + uy * 4.2)
+        tail = (bx - ux * 0.6, by - uy * 0.6)
+        h1 = (tip[0] - ux * 1.6 + px * 1.1, tip[1] - uy * 1.6 + py * 1.1)
+        h2 = (tip[0] - ux * 1.6 - px * 1.1, tip[1] - uy * 1.6 - py * 1.1)
+        out += (
+            f'<path d="M{tail[0] * K:.0f},{tail[1] * K:.0f} L{tip[0] * K:.0f},{tip[1] * K:.0f} '
+            f"M{h1[0] * K:.0f},{h1[1] * K:.0f} L{tip[0] * K:.0f},{tip[1] * K:.0f} "
+            f'L{h2[0] * K:.0f},{h2[1] * K:.0f}" fill="none" stroke="{START}" '
+            f'stroke-width="{0.7 * K:.0f}" stroke-linecap="round" stroke-linejoin="round"/>'
+        )
+    return out
 
 
 def trace_svg(text: str, fonts_dir: Path, ink: str, guide: str = "#9ca3af") -> str:
-    """Una línea de repaso: la palabra modelo en tinta sólida y, a continuación, la misma palabra
-    en letras de puntos repetida hasta llenar el renglón, todo sobre la pauta de caderno."""
-    font = _font(str(font_file(fonts_dir, *LETTERS)))
-    m = _metrics(font)
-    word, width = _word(font, text.strip())
-    top = int(m.cap * 1.18)  # aire sobre las mayúsculas y los acentos
-    height = top + int(m.descent * 0.9)
-    unit_mm = ROW_MM / height
-    gap = int(m.upm * GAP_EM)
-    view_w = int(WIDTH_MM / unit_mm)
-    # Una palabra larga se achica (hasta la mitad) para que quepan el modelo y al menos dos
-    # repeticiones de puntos (si no hay que achicarla más de 1,5 veces); si no, el modelo y una.
-    base = view_w
-    for copies, limit in ((3, 1.5), (2, 2.0)):
-        need = copies * width + (copies - 1) * gap + 1
-        if need <= base * limit:
-            view_w = max(base, need)
-            break
-    else:
-        view_w = max(base, width + 1)
-    starts = [0]
-    while width and starts[-1] + 2 * width + gap <= view_w:
-        starts.append(starts[-1] + width + gap)
-    stroke = max(10, m.upm // 42)
-    dash = f"0 {m.upm // 26}"
-    paths = []
+    """Una línea de repaso: la palabra modelo en tinta y, a continuación, la misma palabra en
+    puntos (trazo único) repetida hasta llenar el renglón, sobre la pauta de caderno. La primera
+    repetición lleva dónde empieza cada trazo, hacia dónde va y en qué orden."""
+    letters, width = strokes.word(text.strip())
+    # Letras sueltas («D d»): punto de inicio, flecha y número de cada trazo. Palabras: solo el
+    # punto de inicio (con todo en cada letra la línea se vuelve ilegible).
+    guided = len(text.replace(" ", "")) <= 3
+    view, starts = _row_width(width)
+    body = []
     for n, x0 in enumerate(starts):
-        for x, glyph in word:
-            if not glyph.d:
-                continue
-            move = f"translate({x0 + x},{top}) scale(1,-1)"
-            if n == 0:
-                paths.append(f'<path d="{glyph.d}" transform="{move}" fill="{ink}"/>')
-            else:
-                paths.append(
-                    f'<path d="{glyph.d}" transform="{move}" fill="#eeeeee" stroke="#6b7280" '
-                    f'stroke-width="{stroke}" stroke-dasharray="{dash}" stroke-linecap="round" '
-                    f'stroke-linejoin="round"/>'
+        for letter in letters:
+            for s in letter:
+                moved = [(x + x0, y) for x, y in s]
+                d = strokes.smooth(moved, K)
+                if n == 0:
+                    body.append(
+                        f'<path d="{d}" fill="none" stroke="{ink}" '
+                        f'stroke-width="{INK_WIDTH * K:.0f}" stroke-linecap="round" '
+                        f'stroke-linejoin="round"/>'
+                    )
+                    continue
+                body.append(
+                    f'<path d="{d}" fill="none" stroke="{DOTTED}" '
+                    f'stroke-width="{DOT_WIDTH * K:.0f}" stroke-dasharray="0 {DOT_GAP * K:.0f}" '
+                    f'stroke-linecap="round" stroke-linejoin="round"/>'
                 )
-    return _ruled(view_w, height, top, m, guide, "".join(paths))
+                if n == 1:
+                    body.append(_marker(moved, guided))
+    return _ruled(view, guide, "".join(body))
 
 
 def guide_svg(fonts_dir: Path, guide: str = "#9ca3af") -> str:
     """Pauta vacía, del mismo tamaño, para escribir sin modelo."""
-    font = _font(str(font_file(fonts_dir, *LETTERS)))
-    m = _metrics(font)
-    top = int(m.cap * 1.18)
-    height = top + int(m.descent * 0.9)
-    view_w = int(WIDTH_MM / (ROW_MM / height))
-    return _ruled(view_w, height, top, m, guide, "")
+    return _ruled(WIDTH_MM / ROW_MM * (BOTTOM - TOP), guide, "")
 
 
-def _ruled(width: int, height: int, top: int, m: Metrics, guide: str, body: str) -> str:
-    thin = max(4, m.upm // 200)
+def _ruled(width: float, guide: str, body: str) -> str:
+    w = width * K
+    thin = 0.35 * K
+
+    def line(y: float, color: str, stroke: float, extra: str = "") -> str:
+        return (
+            f'<line x1="0" x2="{w:.0f}" y1="{y * K:.0f}" y2="{y * K:.0f}" stroke="{color}" '
+            f'stroke-width="{stroke:.0f}"{extra}/>'
+        )
+
     lines = (
-        f'<line x1="0" x2="{width}" y1="{top - m.cap}" y2="{top - m.cap}" stroke="{guide}" '
-        f'stroke-width="{thin}"/>'
-        f'<line x1="0" x2="{width}" y1="{top - m.x}" y2="{top - m.x}" stroke="{guide}" '
-        f'stroke-width="{thin}" stroke-dasharray="{m.upm // 30} {m.upm // 30}"/>'
-        f'<line x1="0" x2="{width}" y1="{top}" y2="{top}" stroke="#4b5563" '
-        f'stroke-width="{thin * 2}"/>'
-        f'<line x1="0" x2="{width}" y1="{height - 2}" y2="{height - 2}" stroke="{guide}" '
-        f'stroke-width="{thin}" opacity="0.6"/>'
+        line(strokes.CAP, guide, thin)
+        + line(strokes.X_LINE, guide, thin, f' stroke-dasharray="{K} {K}"')
+        + line(strokes.BASE, "#4b5563", thin * 2)
+        + line(strokes.DESC, guide, thin, ' opacity="0.6"')
     )
     return (
-        f'<svg class="trace-svg" viewBox="0 0 {width} {height}" '
+        f'<svg class="trace-svg" viewBox="{-PAD * K:.0f} {TOP * K:.0f} {w + 2 * PAD * K:.0f} '
+        f'{(BOTTOM - TOP) * K:.0f}" '
         f'xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMid meet">'
         f"{lines}{body}</svg>"
     )
