@@ -1,14 +1,22 @@
 """Marca del usuario para la marca de agua: logo + nombre, guardados en Storage (sin tablas)."""
 
 import json
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.cover import read_limited
 from app.auth import CurrentUser, get_current_user
-from app.brand import MAX_BYTES, NAME_MAX, InvalidLogo, clean_name, logo_path, process_logo
+from app.brand import (
+    MAX_BYTES,
+    NAME_MAX,
+    InvalidLogo,
+    clean_name,
+    clean_style,
+    logo_path,
+    process_logo,
+)
 from app.brand import settings_path as brand_settings_path
 from app.deps import ServicesDep
 from app.security import work_rate_limit
@@ -22,11 +30,13 @@ class BrandIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(default="", max_length=NAME_MAX)
     watermark: bool = True
+    style: Literal["color", "mono"] = "color"
 
 
 class BrandOut(BaseModel):
     name: str
     watermark: bool
+    style: Literal["color", "mono"]
     logo_url: str | None
 
 
@@ -43,6 +53,7 @@ async def _out(services, user_id) -> BrandOut:
     return BrandOut(
         name=clean_name(str(data.get("name") or "")),
         watermark=bool(data.get("watermark", True)),
+        style=clean_style(data.get("style")),
         logo_url=found.get(logo_path(user_id)),
     )
 
@@ -54,7 +65,7 @@ async def get_brand(user: User, services: ServicesDep) -> BrandOut:
 
 @router.put("", dependencies=[Depends(work_rate_limit)])
 async def save_brand(body: BrandIn, user: User, services: ServicesDep) -> BrandOut:
-    data = {"name": clean_name(body.name), "watermark": body.watermark}
+    data = {"name": clean_name(body.name), "watermark": body.watermark, "style": body.style}
     await services.storage.upload(
         brand_settings_path(user.id), json.dumps(data).encode(), "application/json"
     )

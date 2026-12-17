@@ -118,7 +118,7 @@ def test_brand_api_saves_name_logo_and_switch() -> None:
     w = World()
     c = w.client
     empty = c.get("/brand").json()
-    assert empty == {"name": "", "watermark": True, "logo_url": None}
+    assert empty == {"name": "", "watermark": True, "style": "color", "logo_url": None}
 
     saved = c.put("/brand", json={"name": "  Info   Hub ", "watermark": True}).json()
     assert saved["name"] == "Info Hub"
@@ -137,3 +137,28 @@ def test_brand_api_saves_name_logo_and_switch() -> None:
 
     gone = c.delete("/brand/logo").json()
     assert gone["logo_url"] is None
+
+
+def test_the_mono_style_is_a_real_watermark_without_colours() -> None:
+    logo = Image.open(io.BytesIO(process_logo(logo_on_white())))
+    base = Image.new("RGB", (1000, 1000), "#7c2d12")
+    marked = apply_watermark(base, Brand(name="Mi Marca", logo=logo, style="mono"))
+    changed = [
+        marked.getpixel((x, y))
+        for x in range(0, 1000, 4)
+        for y in range(0, 1000, 4)
+        if marked.getpixel((x, y)) != base.getpixel((x, y))
+    ]
+    assert changed
+    # Sin el celeste del logo: todo lo estampado es gris/blanco mezclado con el fondo.
+    for r, _g, b in changed:
+        assert not (b > r + 20)  # el fondo es rojizo; un azul delataría el color del logo
+    # Translúcida: nunca llega a blanco puro.
+    assert max(sum(p) for p in changed) < 3 * 250
+
+
+def test_brand_api_saves_the_watermark_style() -> None:
+    c = World().client
+    assert c.get("/brand").json()["style"] == "color"
+    assert c.put("/brand", json={"name": "X", "style": "mono"}).json()["style"] == "mono"
+    assert c.put("/brand", json={"name": "X", "style": "neon"}).status_code == 422

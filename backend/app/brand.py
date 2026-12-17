@@ -1,7 +1,7 @@
 """Marca del usuario (logo + nombre) y la marca de agua que se estampa en las imágenes.
 
 Se guarda en Storage, sin tablas: `<user>/brand/logo.png` (PNG con transparencia) y
-`<user>/brand/brand.json` (`{"name": …, "watermark": true|false}`). Se sube una vez en Ajustes.
+`<user>/brand/brand.json` (`{"name", "watermark", "style": "color"|"mono"}`). Se sube en Ajustes.
 
 El logo es entrada no confiable: se valida como las portadas propias (tipo real por el contenido,
 tamaño, píxeles) y se reencodea a PNG sin metadatos. Si llega con fondo blanco (un JPG), se le
@@ -50,6 +50,12 @@ FONTS_DIR = Path(__file__).resolve().parents[2] / "templates" / "_fonts"
 MARK_HEIGHT = 0.06
 MARK_MARGIN = 0.035
 MARK_OPACITY = 0.9
+# Estilo «mono»: marca de agua de verdad, sin colores ni pastilla: logo y nombre en blanco
+# translúcido (el logo conserva sus detalles en tonos claros) con una sombra suave que la deja
+# ver también sobre fondos claros.
+STYLES = ("color", "mono")
+MONO_OPACITY = 0.6
+MONO_SHADOW = 70  # alfa de la sombra (0–255)
 
 
 class InvalidLogo(ValueError):
@@ -61,6 +67,7 @@ class Brand:
     name: str = ""
     logo: Image.Image | None = None  # RGBA
     watermark: bool = True
+    style: str = "color"  # "color" (pastilla con el logo a color) | "mono" (blanco translúcido)
 
     def active(self) -> bool:
         return self.watermark and (self.logo is not None or bool(self.name.strip()))
@@ -72,6 +79,10 @@ def logo_path(user_id: UUID | str) -> str:
 
 def settings_path(user_id: UUID | str) -> str:
     return f"{user_id}/brand/brand.json"
+
+
+def clean_style(style: Any) -> str:
+    return style if style in STYLES else "color"
 
 
 def clean_name(name: str) -> str:
@@ -146,6 +157,7 @@ async def load_brand(storage: Any, user_id: UUID | str) -> Brand | None:
         data = json.loads(await storage.download(settings_path(user_id)))
         brand.name = clean_name(str(data.get("name") or ""))
         brand.watermark = bool(data.get("watermark", True))
+        brand.style = clean_style(data.get("style"))
         found = True
     except Exception:  # noqa: S110 — sin ajustes guardados
         pass
@@ -168,6 +180,55 @@ def _font(size: int) -> ImageFont.FreeTypeFont:
 
 
 def _badge(brand: Brand, height: int) -> Image.Image:
+    return _mono_badge(brand, height) if brand.style == "mono" else _color_badge(brand, height)
+
+
+def _mono_logo(logo: Image.Image) -> Image.Image:
+    """El logo sin color: blanco, con sus detalles en grises claros y la misma transparencia."""
+    gray = logo.convert("L").point(lambda v: round(185 + v * 70 / 255))
+    return Image.merge("RGBA", (gray, gray, gray, logo.getchannel("A")))
+
+
+def _mono_badge(brand: Brand, height: int) -> Image.Image:
+    """Logo + nombre en blanco translúcido, sin fondo: una marca de agua."""
+    pad = max(3, round(height * 0.12))
+    logo = None
+    if brand.logo is not None:
+        inner = height - 2 * pad
+        scale = inner / brand.logo.height
+        logo = _mono_logo(brand.logo).resize(
+            (max(1, round(brand.logo.width * scale)), inner), Image.Resampling.LANCZOS
+        )
+    name = brand.name.strip()
+    font = _font(max(8, round(height * 0.44)))
+    probe = ImageDraw.Draw(Image.new("L", (1, 1)))
+    text_w = round(probe.textlength(name, font=font)) if name else 0
+    gap = round(height * 0.22) if logo is not None and name else 0
+    width = pad + (logo.width if logo else 0) + gap + text_w + pad
+    mark = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    x = pad
+    if logo is not None:
+        mark.alpha_composite(logo, (x, (height - logo.height) // 2))
+        x += logo.width + gap
+    if name:
+        top, bottom = font.getbbox(name)[1], font.getbbox(name)[3]
+        y = (height - (bottom - top)) // 2 - top
+        ImageDraw.Draw(mark).text((x, y), name, font=font, fill=(255, 255, 255, 255))
+    alpha = mark.getchannel("A")
+    shadow = Image.new("RGBA", mark.size, (0, 0, 0, 0))
+    shadow.putalpha(
+        alpha.filter(ImageFilter.GaussianBlur(max(1, height * 0.06))).point(
+            lambda v: round(v * MONO_SHADOW / 255)
+        )
+    )
+    out = Image.new("RGBA", mark.size, (0, 0, 0, 0))
+    out.alpha_composite(shadow, (max(1, height // 30), max(1, height // 30)))
+    mark.putalpha(alpha.point(lambda v: round(v * MONO_OPACITY)))
+    out.alpha_composite(mark)
+    return out
+
+
+def _color_badge(brand: Brand, height: int) -> Image.Image:
     """Logo + nombre sobre una pastilla oscura translúcida (legible sobre cualquier fondo)."""
     pad = max(4, round(height * 0.22))
     logo = None

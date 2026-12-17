@@ -749,7 +749,12 @@
       "save": "Salvar",
       "saved": "Salvo",
       "preview": "Assim vai ficar",
-      "appliesNext": "Vale para as imagens que você criar daqui em diante; crie de novo as anteriores para que a levem."
+      "appliesNext": "Vale para as imagens que você criar daqui em diante; crie de novo as anteriores para que a levem.",
+      "style": "Estilo da marca d'água",
+      "styleColor": "Colorida",
+      "styleColorHint": "Seu logo com as cores dele e o nome sobre uma pílula escura. Fica bem em qualquer foto.",
+      "styleMono": "Marca d'água",
+      "styleMonoHint": "Logo e nome em branco translúcido, sem cores nem fundo. Mais discreta."
     }
   },
   "ads": {
