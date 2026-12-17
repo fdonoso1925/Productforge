@@ -20,7 +20,7 @@ type Props = {
 
 /**
  * Cabecera de detalle compacta: volver, miniatura de la portada, etiquetas, título, descripción y
- * cifras; las acciones arriba a la derecha. «Lo que incluye», si se pasa, va en chips debajo.
+ * cifras; las acciones debajo, en cualquier ancho (al lado apretaban el título). «Lo que incluye», si se pasa, va en chips debajo.
  * El contenido de cada pantalla (visor, paneles) va debajo, a todo el ancho.
  */
 export function DetailHero({ backHref, backLabel, cover, chips, title, description, stats, includes, actions }: Props) {
@@ -34,7 +34,7 @@ export function DetailHero({ backHref, backLabel, cover, chips, title, descripti
         {backLabel}
       </Link>
 
-      <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+      <div className="flex flex-col gap-5">
         <div className="flex min-w-0 gap-4 md:gap-5">
           <Cover
             seed={cover.seed}
@@ -45,8 +45,8 @@ export function DetailHero({ backHref, backLabel, cover, chips, title, descripti
             size="sm"
             className={
               cover.image
-                ? "w-36 shrink-0 shadow-pop sm:w-48 lg:w-56"
-                : "w-20 shrink-0 shadow-pop sm:w-28 [&>span:last-of-type]:text-[11px]"
+                ? "w-36 shrink-0 self-start shadow-pop sm:w-48 lg:w-56"
+                : "w-20 shrink-0 self-start shadow-pop sm:w-28 [&>span:last-of-type]:text-[11px]"
             }
           />
           <div className="flex min-w-0 flex-col gap-2.5">
