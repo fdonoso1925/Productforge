@@ -219,7 +219,7 @@ export const api = {
   coverImageUrl: (imageId: string) => call<{ url: string }>(`/cover-images/${imageId}/url`),
   // ── Marca (logo + nombre) para la marca de agua de las imágenes ──
   brand: () => call<BrandSettings>("/brand"),
-  saveBrand: (body: { name: string; watermark: boolean }) =>
+  saveBrand: (body: { name: string; watermark: boolean; style: WatermarkStyle }) =>
     call<BrandSettings>("/brand", { method: "PUT", body: JSON.stringify(body) }),
   uploadBrandLogo: (file: File) =>
     call<BrandSettings>("/brand/logo", {
@@ -463,8 +463,12 @@ export type PieceReviewRecord = {
 };
 
 /** La marca del usuario: se estampa como marca de agua en las imágenes que crea la app. */
+export type WatermarkStyle = "color" | "mono";
+
 export interface BrandSettings {
   name: string;
   watermark: boolean;
+  /** "color": pastilla oscura con el logo a color · "mono": blanco translúcido, sin fondo. */
+  style: WatermarkStyle;
   logo_url: string | null;
 }

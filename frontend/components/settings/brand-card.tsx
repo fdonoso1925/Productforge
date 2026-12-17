@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorBox } from "@/components/wizard/step-nav";
-import { ApiError, api, type BrandSettings } from "@/lib/api";
+import { ApiError, api, type BrandSettings, type WatermarkStyle } from "@/lib/api";
+import { cn } from "cn";
 
 const NAME_MAX = 60;
 
@@ -17,6 +18,7 @@ export function BrandCard() {
   const [brand, setBrand] = useState<BrandSettings | null>(null);
   const [name, setName] = useState("");
   const [watermark, setWatermark] = useState(true);
+  const [style, setStyle] = useState<WatermarkStyle>("color");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +33,7 @@ export function BrandCard() {
         setBrand(b);
         setName(b.name);
         setWatermark(b.watermark);
+        setStyle(b.style ?? "color");
       })
       .catch(() => undefined);
     return () => {
@@ -53,7 +56,9 @@ export function BrandCard() {
     }
   };
 
-  const changed = brand !== null && (name.trim() !== brand.name || watermark !== brand.watermark);
+  const changed =
+    brand !== null &&
+    (name.trim() !== brand.name || watermark !== brand.watermark || style !== (brand.style ?? "color"));
 
   return (
     <section className="glass flex flex-col gap-5 rounded-2xl p-5 md:p-6" aria-labelledby="brand-title">
@@ -94,9 +99,36 @@ export function BrandCard() {
             />
             {t("watermark")}
           </label>
+          <fieldset className="flex flex-col gap-2" disabled={!watermark}>
+            <legend className="mb-1.5 text-sm font-medium">{t("style")}</legend>
+            <div role="radiogroup" aria-label={t("style")} className="grid gap-2 sm:grid-cols-2">
+              {(["color", "mono"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={style === option}
+                  onClick={() => {
+                    setStyle(option);
+                    setSaved(false);
+                  }}
+                  className={cn(
+                    "flex flex-col gap-2 rounded-xl border p-3 text-left transition-colors disabled:opacity-50",
+                    style === option ? "border-primary bg-primary/8" : "hover:bg-foreground/5",
+                  )}
+                >
+                  <MarkSample style={option} name={name.trim() || t("title")} logo={brand?.logo_url ?? null} />
+                  <span className="text-sm font-medium">{t(option === "color" ? "styleColor" : "styleMono")}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {t(option === "color" ? "styleColorHint" : "styleMonoHint")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              onClick={() => void run(() => api.saveBrand({ name: name.trim(), watermark }))}
+              onClick={() => void run(() => api.saveBrand({ name: name.trim(), watermark, style }))}
               disabled={busy || !changed}
             >
               {t("save")}
@@ -149,5 +181,33 @@ export function BrandCard() {
       </div>
       {error && <ErrorBox message={error} />}
     </section>
+  );
+}
+
+/** Muestra aproximada de cada estilo sobre una «foto» (degradado), como se estampa en las imágenes. */
+function MarkSample({ style, name, logo }: { style: WatermarkStyle; name: string; logo: string | null }) {
+  const mono = style === "mono";
+  return (
+    <div
+      aria-hidden
+      className="flex h-16 items-end justify-end rounded-lg bg-gradient-to-br from-amber-700 via-orange-800 to-stone-700 p-2"
+    >
+      <span
+        className={cn(
+          "flex items-center gap-1.5 text-xs font-bold text-white",
+          mono ? "opacity-60 drop-shadow-[1px_1px_2px_rgba(0,0,0,0.35)]" : "rounded-full bg-black/40 py-1 pr-2.5 pl-1",
+        )}
+      >
+        {logo && (
+          // eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage
+          <img
+            src={logo}
+            alt=""
+            className={cn("size-5 object-contain", mono && "brightness-0 invert")}
+          />
+        )}
+        <span className="max-w-32 truncate">{name}</span>
+      </span>
+    </div>
   );
 }

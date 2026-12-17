@@ -749,7 +749,12 @@
       "save": "Guardar",
       "saved": "Guardado",
       "preview": "Así se verá",
-      "appliesNext": "Se aplica a las imágenes que crees desde ahora; vuelve a crear las anteriores para que la lleven."
+      "appliesNext": "Se aplica a las imágenes que crees desde ahora; vuelve a crear las anteriores para que la lleven.",
+      "style": "Estilo de la marca de agua",
+      "styleColor": "A color",
+      "styleColorHint": "Tu logo con sus colores y el nombre sobre una pastilla oscura. Se ve bien en cualquier foto.",
+      "styleMono": "Marca de agua",
+      "styleMonoHint": "Logo y nombre en blanco translúcido, sin colores ni fondo. Más discreta."
     }
   },
   "ads": {
