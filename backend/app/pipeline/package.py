@@ -107,7 +107,9 @@ def content_hash(content: Any) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-async def cover_photo_uri(router: Any, user_id: UUID, item: ItemOutline, niche: str) -> str:
+async def cover_photo_uri(
+    router: Any, user_id: UUID, item: ItemOutline, niche: str, curate: bool = True
+) -> str:
     """La foto del tema para la tapa del libro (data URI), si el outline la pidió y se consigue.
 
     Usa el mismo buscador que las fotos de capítulo (caché por escena, tope diario, curada para
@@ -124,7 +126,7 @@ async def cover_photo_uri(router: Any, user_id: UUID, item: ItemOutline, niche: 
                 keywords=tuple(k for k in spec.keywords if k.strip())[:3],
                 aspect="16:9",
                 sensitive=ad_rules.is_sensitive(niche),
-                curate=True,
+                curate=curate,
                 context=f"cover of «{item.title}»: {item.promise}",
             ),
         )
@@ -174,6 +176,9 @@ class PackageBuilder:
         self.template = load_template(deps.templates_dir, product["template_id"])
         self.progress = Progress(job_id=job["id"], jobs=deps.jobs)
         self.base = f"{self.user_id}/{self.product_id}"
+        # Paquete escrito a mano (skill de Claude Code, `app.manual`): ni un centavo de API, así
+        # que las fotos se eligen por etiquetas, sin el curador con IA.
+        self.curate = not (job.get("payload") or {}).get("manual")
         self.cover = stored_spec(product)
         self._cover_image: tuple[str, float] | None = None
         self._cover_lock = asyncio.Lock()
@@ -226,7 +231,11 @@ class PackageBuilder:
         outline la pidió, la foto del tema para la tapa del libro."""
         item = self.slot(row["role"], row["order"])
         photo = await cover_photo_uri(
-            getattr(self.deps, "images", None), self.user_id, item, self.request.niche
+            getattr(self.deps, "images", None),
+            self.user_id,
+            item,
+            self.request.niche,
+            curate=self.curate,
         )
         extra: dict[str, Any] = {"cover_photo": photo} if photo else {}
         if self.cover.design == "editorial":
@@ -259,7 +268,7 @@ class PackageBuilder:
                             keywords=tuple(k for k in spec.keywords if k.strip())[:3],
                             aspect="16:9",
                             sensitive=sensitive,
-                            curate=True,
+                            curate=self.curate,
                             context=f"{spec.caption} (chapter: {title})",
                         ),
                     )
