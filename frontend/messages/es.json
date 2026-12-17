@@ -433,7 +433,7 @@
     },
     "mockups": {
       "title": "Mockups de la portada",
-      "hint": "Tu portada en un libro, una tablet, un celular y un pack digital, en PNG con fondo transparente, para anuncios, redes y la página de ventas.",
+      "hint": "Tu portada en un libro, una tablet, un celular y un pack digital: puestos en una escena real con una foto del tema (con tu marca) y también en PNG con fondo transparente para componer.",
       "cta": "Crear mockups",
       "remake": "Volver a crear",
       "making": "Dibujando mockups…",
@@ -443,11 +443,13 @@
         "tablet": "Tablet",
         "phone": "Celular",
         "bundle": "Pack digital"
-      }
+      },
+      "scenes": "En una escena real",
+      "transparent": "Con fondo transparente"
     },
     "hotmartImage": {
       "title": "Imagen para Hotmart",
-      "hint": "La imagen cuadrada del producto para cargarla en Hotmart: el pack con tu portada y los colores de la plantilla, con el nombre o sin él. Sin sellos, precios ni promesas.",
+      "hint": "La imagen cuadrada del producto para cargarla en Hotmart: el pack con tu portada sobre una foto del tema, con los colores de la plantilla y tu marca, con el nombre o sin él. Sin sellos, precios ni promesas.",
       "cta": "Crear imagen para Hotmart",
       "remake": "Volver a crear",
       "making": "Dibujando la imagen…",
@@ -731,6 +733,23 @@
       "history": "Lo anotado",
       "delete": "Borrar",
       "confirmDelete": "Confirmar"
+    },
+    "brand": {
+      "title": "Tu marca",
+      "hint": "Tu logo y el nombre de tu marca se estampan chicos, como marca de agua, en la esquina más despejada de las imágenes que crea la app: Hotmart, order bumps, mockups en escena, anuncios y publicaciones. Nunca en los PDF del producto.",
+      "name": "Nombre de la marca",
+      "namePlaceholder": "Ej.: InfoDigital Hub",
+      "logo": "Logo",
+      "logoHint": "JPG, PNG o WebP de al menos 120 px. Si tiene fondo blanco, se le quita solo.",
+      "upload": "Subir logo",
+      "replace": "Cambiar logo",
+      "remove": "Quitar logo",
+      "uploading": "Subiendo…",
+      "watermark": "Poner la marca de agua en las imágenes",
+      "save": "Guardar",
+      "saved": "Guardado",
+      "preview": "Así se verá",
+      "appliesNext": "Se aplica a las imágenes que crees desde ahora; vuelve a crear las anteriores para que la lleven."
     }
   },
   "ads": {

@@ -217,6 +217,17 @@ export const api = {
       headers: { "Content-Type": file.type || "application/octet-stream" },
     }),
   coverImageUrl: (imageId: string) => call<{ url: string }>(`/cover-images/${imageId}/url`),
+  // ── Marca (logo + nombre) para la marca de agua de las imágenes ──
+  brand: () => call<BrandSettings>("/brand"),
+  saveBrand: (body: { name: string; watermark: boolean }) =>
+    call<BrandSettings>("/brand", { method: "PUT", body: JSON.stringify(body) }),
+  uploadBrandLogo: (file: File) =>
+    call<BrandSettings>("/brand/logo", {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    }),
+  deleteBrandLogo: () => call<BrandSettings>("/brand/logo", { method: "DELETE" }),
   /** Muestra de un estilo con la paleta de la plantilla (SVG público). */
   artPreviewUrl: (style: string, templateId: string) =>
     `${env.apiUrl}/cover/art/${style}.svg?template=${encodeURIComponent(templateId)}&background=true`,
@@ -450,3 +461,10 @@ export type PieceReviewRecord = {
   rewritten: boolean;
   final_score: number;
 };
+
+/** La marca del usuario: se estampa como marca de agua en las imágenes que crea la app. */
+export interface BrandSettings {
+  name: string;
+  watermark: boolean;
+  logo_url: string | null;
+}

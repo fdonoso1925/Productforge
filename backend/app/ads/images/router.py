@@ -138,6 +138,14 @@ class ImageRouter:
             logger.exception("no se pudo registrar el %s de la imagen; se sigue sin él", what)
             return _FAILED
 
+    async def peek(self, *, user_id: UUID, request: ImageRequest) -> dict | None:
+        """El crédito (proveedor, id…) de la foto ya guardada para esa escena, sin pedir nada."""
+        try:
+            row = await self._cache.get(request.scene_hash(user_id))
+        except Exception:
+            return None
+        return (row or {}).get("credit") or None
+
     async def get(self, *, user_id: UUID, request: ImageRequest) -> RoutedImage | None:
         key = request.scene_hash(user_id)
         cached = await self._cache.get(key)

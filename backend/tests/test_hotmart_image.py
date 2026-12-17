@@ -100,3 +100,51 @@ def test_the_page_fan_and_the_sheet_window_are_drawn() -> None:
         assert fan.mode == "RGBA" and fan.getchannel("A").getbbox()
     window = sheet_window(["Hoja"], [["A", "B"], ["x" * 200, "1"]], TEMPLATE, FONTS)
     assert window.mode == "RGBA" and window.width > window.height
+
+
+def scene_jpeg(color=(34, 139, 34)) -> bytes:
+    """Una «foto» con detalle (rayas) para ver que se conserva bajo el velo."""
+    image = Image.new("RGB", (1600, 1200), color)
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(image)
+    for x in range(0, 1600, 40):
+        draw.line((x, 0, x, 1200), fill=(250, 250, 250), width=12)
+    out = io.BytesIO()
+    image.save(out, "JPEG")
+    return out.getvalue()
+
+
+def test_with_a_photo_the_background_is_the_photo_under_a_brand_veil() -> None:
+    from app.generators.cover_image import contrast, hex_rgb, luminance
+    from app.generators.hotmart_image import veil_color
+
+    plain = Image.open(io.BytesIO(render_hotmart_image(bundle(), TEMPLATE, FONTS, "Guía")))
+    photo = Image.open(
+        io.BytesIO(render_hotmart_image(bundle(), TEMPLATE, FONTS, "Guía", photo=scene_jpeg()))
+    )
+    # La franja del medio a la izquierda (sin producto) deja ver las rayas de la foto.
+    row = [photo.convert("L").getpixel((x, 640)) for x in range(10, 60)]
+    assert max(row) - min(row) > 25
+    flat = [plain.convert("L").getpixel((x, 640)) for x in range(10, 60)]
+    assert max(flat) - min(flat) < 10
+    # El título va en blanco sobre un velo que garantiza contraste.
+    for color in ("#FACC15", "#F97316", "#FDE68A", "#1E3A8A"):
+        veil = veil_color(color)
+        assert contrast(luminance(hex_rgb("#FFFFFF")), luminance(hex_rgb(veil))) >= 4.5
+
+
+def test_a_broken_photo_falls_back_to_the_colour_background() -> None:
+    data = render_hotmart_image(bundle(), TEMPLATE, FONTS, "Guía", photo=b"no es una foto")
+    assert Image.open(io.BytesIO(data)).size == (SIZE, SIZE)
+
+
+def test_the_mockup_in_a_scene_shows_the_product_over_the_photo() -> None:
+    from app.generators.hotmart_image import render_scene
+
+    data = render_scene(render_mockup("book", product_mockup(TEMPLATE, "es-LATAM", "T", "S")),
+                        scene_jpeg(), "#F97316")  # fmt: skip
+    image = Image.open(io.BytesIO(data))
+    assert image.format == "JPEG" and image.size == (SIZE, SIZE)
+    corner = [image.convert("L").getpixel((x, 40)) for x in range(10, 90)]
+    assert max(corner) - min(corner) > 15  # la foto se ve en el borde

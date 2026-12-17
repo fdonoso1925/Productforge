@@ -11,8 +11,9 @@ import { ApiError, api } from "@/lib/api";
 const KINDS = ["book", "tablet", "phone", "bundle"] as const;
 
 /**
- * Mockups de la portada (libro, tablet, celular y pack) como PNG transparentes para anuncios,
- * redes o la página de ventas. Se dibujan al pedirlos, con la portada real del producto.
+ * Mockups de la portada (libro, tablet, celular y pack): puestos en una escena real (foto del tema,
+ * JPEG con tu marca) y como PNG transparentes para componer. Se dibujan al pedirlos, con la portada
+ * real del producto.
  */
 export function MockupsPanel({ productId }: { productId: string }) {
   const t = useTranslations("product.mockups");
@@ -60,32 +61,54 @@ export function MockupsPanel({ productId }: { productId: string }) {
       </div>
       {error && <ErrorBox message={error} />}
       {urls && (
-        <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {KINDS.filter((kind) => urls[kind]).map((kind, index, shown) => (
-            <li key={kind} className="flex flex-col gap-2 rounded-xl bg-foreground/5 p-3">
-              <PreviewThumb
-                items={shown.map((k) => ({ src: urls[k]!, alt: t(`kinds.${k}`), download: `mockup-${k}.png` }))}
-                index={index}
-                imgClassName="aspect-square object-contain"
-                checkered
-              />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium">{t(`kinds.${kind}`)}</span>
-                <a
-                  href={urls[kind]}
-                  download={`mockup-${kind}.png`}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={t("download", { kind: t(`kinds.${kind}`) })}
-                  className="inline-flex size-8 items-center justify-center rounded-lg border hover:bg-foreground/10"
-                >
-                  <Download className="size-4" aria-hidden />
-                </a>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+          <Group urls={urls} scene />
+          <Group urls={urls} scene={false} />
+        </>
       )}
     </section>
+  );
+}
+
+/** Una fila de mockups: los de escena (JPEG) o los transparentes (PNG). */
+function Group({ urls, scene }: { urls: Record<string, string>; scene: boolean }) {
+  const t = useTranslations("product.mockups");
+  const key = (kind: string) => (scene ? `${kind}-scene` : kind);
+  const ext = scene ? "jpg" : "png";
+  const shown = KINDS.filter((kind) => urls[key(kind)]);
+  if (shown.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium text-muted-foreground">{t(scene ? "scenes" : "transparent")}</h3>
+      <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {shown.map((kind, index) => (
+          <li key={kind} className="flex flex-col gap-2 rounded-xl bg-foreground/5 p-3">
+            <PreviewThumb
+              items={shown.map((k) => ({
+                src: urls[key(k)]!,
+                alt: t(`kinds.${k}`),
+                download: `mockup-${key(k)}.${ext}`,
+              }))}
+              index={index}
+              imgClassName={scene ? "aspect-square object-cover rounded-lg" : "aspect-square object-contain"}
+              checkered={!scene}
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">{t(`kinds.${kind}`)}</span>
+              <a
+                href={urls[key(kind)]}
+                download={`mockup-${key(kind)}.${ext}`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("download", { kind: t(`kinds.${kind}`) })}
+                className="inline-flex size-8 items-center justify-center rounded-lg border hover:bg-foreground/10"
+              >
+                <Download className="size-4" aria-hidden />
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

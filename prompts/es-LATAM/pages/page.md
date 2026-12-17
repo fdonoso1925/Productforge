@@ -16,17 +16,13 @@ Cómo escribirla, sección por sección:
 - `deliverable_blurbs`: una frase de valor por cada pieza de `brief.deliverables`, en el mismo orden y en la misma cantidad. Para los bumps, preséntalos como complemento opcional.
 - `for_you` (3 a 6) y `not_for_you` (2 a 4): honestos; no es para quien busque resultados sin aplicar lo aprendido.
 - `about`: solo si `brief.about_author` trae datos; resúmelos sin agregar credenciales. Si no hay, vacío.
-- `offer`: `title`, `intro` (resume qué se lleva y por qué es buena decisión, sin repetir el precio) y `cta_text`. Deja vacíos `price_text`, `guarantee` y `urgency`.
+- `offer`: `title`, `intro` (resume qué se lleva y por qué es buena decisión, sin repetir el precio) y `cta_text`.
 - `faq`: de 5 a 8 preguntas que eliminan las objeciones reales de este público (tiempo, nivel, formato, acceso, si sirve para su caso), con respuestas directas. No hables de garantía, devolución ni pagos si no hay `guarantee_text`.
 - `final_cta`: cierre que retoma la transformación y pide la compra.
 - `disclaimer`: aviso breve y honesto (los resultados dependen de aplicar el contenido; no se garantizan ingresos ni resultados concretos).
 - `seo_title` (hasta 60 caracteres) y `seo_description` (hasta 160).
 
-Imágenes e infografía (la página no puede ser solo texto; el sistema dibuja y busca, tú describes):
-- `solution_visual`: una infografía del método, coherente con `mechanism`: `process` (pasos en orden), `cycle` (hábito que se repite), `pyramid` (niveles), `funnel` (etapas que se afinan), `matrix` (2x2 con `axis_x` y `axis_y`), `comparison` (antes/después o enfoque viejo vs. nuevo, con `left_title` y `right_title`), `cards` (3 o 4 ideas clave) o `checklist`. Textos muy cortos. NUNCA `bars` ni `donut`: la página no muestra cifras.
-- `problem_photo`: una foto de stock de la situación del público (escena en inglés y 2 o 3 palabras clave en inglés, concretas y fotografiables: un lugar, un objeto, una persona de espaldas). En temas sensibles (salud, dinero, maternidad, cuerpo), sin personas reconocibles.
-- `hero_photo`: una foto del resultado ya logrado (misma forma). Si el producto viene de un paquete, el sistema muestra también sus mockups; la foto igual suma.
-- El sistema agrega por su cuenta una infografía con las etapas de `journey` y los mockups del producto: no los describas.
+Las imágenes y la infografía se piden después, en otra etapa: aquí escribe solo los textos.
 
 Reglas duras:
 - Ninguna cifra (plazos, porcentajes, cantidades de personas o ventas) que no esté en `brief` o `proofs`.

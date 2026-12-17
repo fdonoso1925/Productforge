@@ -5,6 +5,7 @@ feedback, costo en `ai_usage`) con el system prompt propio de `prompts/<mercado>
 de la página ajena y los datos del usuario viajan como dato delimitado, nunca como instrucción.
 """
 
+import logging
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -15,16 +16,22 @@ from app.pages import rules, similarity
 from app.pages.schemas import (
     PageBrief,
     PageContent,
+    PageDraft,
+    PageMedia,
     PageProof,
     PageReference,
     PageTeardownAnalysis,
     SimilarityReport,
+    draft_to_content,
     to_reference,
 )
 
 MAX_TOKENS = 16_000
+MEDIA_MAX_TOKENS = 4_000
 # En el último intento el parecido deja de ser motivo de rechazo: el informe llega al usuario.
 SIMILARITY_ATTEMPTS = 2
+
+logger = logging.getLogger("productforge.pages")
 
 
 def brief_data(brief: PageBrief) -> dict:
@@ -108,11 +115,10 @@ class PageService:
         brands = reference.brand_terms if reference else []
         attempts = 0
 
-        def check(result: PageContent) -> list[str]:
+        def check(draft: PageDraft) -> list[str]:
             nonlocal attempts
             attempts += 1
-            errors, report = revalidate(result, brief, proofs, known, brands)
-            errors += rules.media_errors(result, required=True)
+            errors, report = revalidate(draft_to_content(draft), brief, proofs, known, brands)
             if attempts <= SIMILARITY_ATTEMPTS:
                 errors += similarity_errors(report)
             return errors
@@ -124,18 +130,60 @@ class PageService:
         }
         if reference is not None:
             data["reference_teardown"] = reference.model_dump(exclude={"source_url"})
+        system = self.content.prompts.pages_system(brief.market)
         written = await self.content._call(
             user_id=user_id,
             product_id=None,
             market=brief.market,
             task=self.content.prompts.render(brief.market, "pages/page"),
             data=data,
-            schema=PageContent,
+            schema=PageDraft,
             model=self.content.config.model_content,
             max_tokens=MAX_TOKENS,
             check=check,
-            system=self.content.prompts.pages_system(brief.market),
+            system=system,
         )
-        final = rules.finalize(written, brief, proofs)
+        media = await self.media(user_id=user_id, brief=brief, draft=written, system=system)
+        final = rules.finalize(draft_to_content(written, media), brief, proofs)
         _, report = revalidate(final, brief, proofs, known, brands)
         return final, report
+
+    async def media(
+        self, *, user_id: UUID, brief: PageBrief, draft: PageDraft, system: str
+    ) -> PageMedia | None:
+        """Fotos e infografía de la página ya escrita (segunda llamada, corta). Son un extra: si
+        la IA no las logra, la página sale igual, con la infografía de sus etapas."""
+
+        def check(media: PageMedia) -> list[str]:
+            return rules.media_errors(draft_to_content(draft, media), required=True)
+
+        page = {
+            "headline": draft.hero.headline,
+            "problem": draft.problem.model_dump(),
+            "solution": draft.solution.model_dump(),
+            "journey": [step.model_dump() for step in draft.journey],
+        }
+        data = {
+            "brief": {
+                k: v
+                for k, v in brief_data(brief).items()
+                if k in ("niche", "product_name", "audience", "promise", "problem")
+            },
+            "page": page,
+        }
+        try:
+            return await self.content._call(
+                user_id=user_id,
+                product_id=None,
+                market=brief.market,
+                task=self.content.prompts.render(brief.market, "pages/media"),
+                data=data,
+                schema=PageMedia,
+                model=self.content.config.model_content,
+                max_tokens=MEDIA_MAX_TOKENS,
+                check=check,
+                system=system,
+            )
+        except Exception:
+            logger.warning("página: no se pudieron describir las fotos ni la infografía")
+            return None

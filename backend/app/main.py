@@ -14,6 +14,7 @@ from app.api import (
     ads_meta,
     ads_results,
     ads_video,
+    brand,
     catalog,
     content,
     cover,
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
         # La imagen de portada puede pesar hasta MAX_BYTES (+ margen); el endpoint corta igual.
         overrides={
             "/cover-images": MAX_BYTES + 64 * 1024,
+            "/brand/logo": MAX_BYTES + 64 * 1024,
             "/ads/results/import": REPORT_MAX_BYTES + 64 * 1024,
         },
     )
@@ -101,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(pages.router)
     app.include_router(social.router)
     app.include_router(credits.router)
+    app.include_router(brand.router)
 
     @app.exception_handler(CredentialsUnavailable)
     async def credentials_unavailable(_: Request, exc: CredentialsUnavailable) -> JSONResponse:
