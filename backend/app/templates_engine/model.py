@@ -7,6 +7,7 @@ Agregar una plantilla nueva no requiere tocar código.
 """
 
 import json
+import re
 from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Literal
@@ -116,6 +117,19 @@ class Template(BaseModel):
             return fix(color, over, minimum)
 
         env.globals["legible"] = legible
+
+        def marked(text: str) -> Markup:
+            """Escapa el texto y resalta cada [MARCADOR] que el comprador debe completar."""
+            parts = re.split(r"(\[[^\]]+\])", str(text))
+            return Markup("").join(  # noqa: S704
+                Markup('<mark class="ph">{}</mark>').format(part)  # noqa: S704
+                if re.fullmatch(r"\[[^\]]+\]", part)
+                else Markup.escape(part)
+                for part in parts
+                if part
+            )
+
+        env.filters["marked"] = marked
         return env
 
     def render_html(self, kind: str, **context: object) -> str:

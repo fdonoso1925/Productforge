@@ -169,12 +169,18 @@ def editable_pptx(content: EditableTemplateContent, theme: OfficeTheme) -> bytes
 @register
 class EditableTemplate:
     format: ClassVar[Format] = Format.EDITABLE_TEMPLATE
-    outputs: ClassVar[tuple[str, ...]] = ("docx", "pptx")
+    outputs: ClassVar[tuple[str, ...]] = ("pdf", "docx", "pptx")
 
     def generate(
         self, content: EditableTemplateContent, template: Template, ctx: RenderContext
     ) -> list[FileArtifact]:
+        # El PDF va siempre (es lo que acepta Hotmart); el DOCX/PPTX sigue para editar.
+        from app.generators.pdf import render_pdf
+
+        pdf = render_pdf(template, "editable_template", ctx, content, {"title": content.title})
         theme = template.office_theme()
         if content.output == "pptx":
-            return [artifact(ctx, "pptx", editable_pptx(content, theme))]
-        return [artifact(ctx, "docx", editable_docx(content, theme))]
+            editable = artifact(ctx, "pptx", editable_pptx(content, theme))
+        else:
+            editable = artifact(ctx, "docx", editable_docx(content, theme))
+        return [artifact(ctx, "pdf", pdf), editable]
