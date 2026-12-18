@@ -1,0 +1,34 @@
+{% extends "_layout.html.j2" %}
+{% set L = ctx.labels %}
+{% block body %}
+<section>
+  <h1>{{ L.how_to_use }}</h1>
+  <ul>
+  {% for line in c.instructions %}<li>{{ line|marked }}</li>{% endfor %}
+  </ul>
+</section>
+{% if c.output == "pptx" %}
+{% for s in c.slides %}
+<section class="chapter">
+  <h1>{{ loop.index }}. {{ s.title|marked }}</h1>
+  <ul>{% for b in s.bullets %}<li>{{ b|marked }}</li>{% endfor %}</ul>
+  {% if s.speaker_notes %}<p class="check-detail"><b>{{ L.notes }}:</b> {{ s.speaker_notes|marked }}</p>{% endif %}
+</section>
+{% endfor %}
+{% else %}
+{% for d in c.documents %}
+<section class="chapter">
+  <h1>{{ d.name }}</h1>
+  <p class="summary">{{ d.purpose }}</p>
+  <div class="copy doc">
+  {% for b in d.blocks %}
+    {% if b.kind == "heading" %}<h3>{{ b.text|marked }}</h3>
+    {% elif b.kind == "bullets" %}{% if b.text %}<p><b>{{ b.text|marked }}</b></p>{% endif %}<ul>{% for i in b.items %}<li>{{ i|marked }}</li>{% endfor %}</ul>
+    {% elif b.kind == "placeholder" %}<p><b>{{ b.text|marked }}</b></p>
+    {% else %}<p>{{ b.text|marked }}</p>{% endif %}
+  {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

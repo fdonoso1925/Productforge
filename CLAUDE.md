@@ -17,7 +17,7 @@ usuario se crea en el dashboard (Authentication → Users → Add user). Restrin
 
 ### Generadores de archivos (`backend/app/generators/`)
 
-- `base.py`: `FileGenerator` (`generate(content, template, ctx) -> list[FileArtifact]`), `REGISTRY` y `@register`. Un módulo por familia: `pdf.py` (guía, checklist, blueprint, planner, swipe file), `epub.py`, `sheet.py` (XLSX con fórmulas + CSV), `maps.py` (SVG/PNG/PDF + XMind/OPML/FreeMind/Markmap/Mermaid/draw.io), `office.py` (DOCX/PPTX), `commercial.py` (ficha `.md`/`.docx`).
+- `base.py`: `FileGenerator` (`generate(content, template, ctx) -> list[FileArtifact]`), `REGISTRY` y `@register`. Un módulo por familia: `pdf.py` (guía, checklist, blueprint, planner, swipe file), `epub.py`, `sheet.py` (XLSX con fórmulas + CSV), `maps.py` (SVG/PNG/PDF + XMind/OPML/FreeMind/Markmap/Mermaid/draw.io), `office.py` (DOCX/PPTX; la plantilla editable sale **también en PDF**, `editable_template.html.j2`, con los `[MARCADORES]` resaltados por el filtro Jinja `marked`, porque Hotmart solo acepta PDF, ePub, XLS/XLSX/XLSM/XLSB o CSV), `commercial.py` (ficha `.md`/`.docx`).
 - `render.py`: HTML → PDF (WeasyPrint) y PDF → PNG (pdfium). En Windows carga las DLL de Pango desde `C:\msys64\ucrt64\bin` (MSYS2 + `mingw-w64-ucrt-x86_64-pango`).
 - `samples.py`: contenido de ejemplo por formato (tests y miniaturas).
 

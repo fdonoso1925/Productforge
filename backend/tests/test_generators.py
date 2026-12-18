@@ -80,20 +80,36 @@ def test_generator_outputs_open(fmt: Format, tmp_path: Path) -> None:
 
 
 def test_editable_template_pptx(tmp_path: Path) -> None:
-    [file] = generate_files(Format.EDITABLE_TEMPLATE, TEMPLATE_PPTX, DEFAULT, ctx())
-    assert file.file_type == "pptx"
+    [pdf, file] = generate_files(Format.EDITABLE_TEMPLATE, TEMPLATE_PPTX, DEFAULT, ctx())
+    assert pdf.file_type == "pdf" and file.file_type == "pptx"
     prs = Presentation(io.BytesIO(file.content))
     assert len(prs.slides) == 1 + len(TEMPLATE_PPTX.slides)
     assert prs.slides[1].notes_slide.notes_text_frame.text
 
 
 def test_docx_highlights_placeholders() -> None:
-    [file] = generate_files(
+    [_, file] = generate_files(
         Format.EDITABLE_TEMPLATE, SAMPLES[Format.EDITABLE_TEMPLATE], DEFAULT, ctx()
     )
     runs = [r for p in Document(io.BytesIO(file.content)).paragraphs for r in p.runs]
     highlighted = [r.text for r in runs if r.font.highlight_color is not None]
     assert "[NOMBRE COMPLETO]" in highlighted
+
+
+def test_editable_template_also_comes_as_pdf_with_marked_placeholders() -> None:
+    """Hotmart solo acepta PDF/ePub/planillas: la plantilla editable trae su PDF además del DOCX."""
+    import pypdfium2 as pdfium
+
+    from app.generators.base import LABELS
+
+    sample = SAMPLES[Format.EDITABLE_TEMPLATE]
+    pdf, docx = generate_files(Format.EDITABLE_TEMPLATE, sample, DEFAULT, ctx())
+    assert (pdf.file_type, docx.file_type) == ("pdf", "docx")
+    doc = pdfium.PdfDocument(pdf.content)
+    text = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+    assert "[NOMBRE COMPLETO]" in text and LABELS["es-LATAM"]["how_to_use"] in text
+    marked = DEFAULT._env.filters["marked"]
+    assert marked("Hola [NOMBRE] <b>") == 'Hola <mark class="ph">[NOMBRE]</mark> &lt;b&gt;'
 
 
 @pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t.id)
