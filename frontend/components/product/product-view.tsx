@@ -39,6 +39,7 @@ import { DriveStatus } from "./drive-status";
 import { DetailHero } from "@/components/library/detail-hero";
 import { DuplicatePanel, otherMarket } from "./duplicate-panel";
 import { BumpsHotmartPanel } from "./bumps-hotmart-panel";
+import { CheckoutBannerPanel } from "./checkout-banner-panel";
 import { HotmartImagePanel } from "./hotmart-image-panel";
 import { MockupsPanel } from "./mockups-panel";
 import { RemodelPanel } from "./remodel-panel";
@@ -366,6 +367,7 @@ export function ProductView({
                 {product.status === "ready" && <PageOffer productId={product.id} emphasis={offerPage} />}
                 {product.status === "ready" && <AdsOffer productId={product.id} emphasis={offerAds} />}
                 {product.outline && <HotmartImagePanel productId={product.id} cardImage={cardImage ?? null} onCardImage={setCardImage} />}
+                {product.outline && <CheckoutBannerPanel productId={product.id} />}
                 {product.outline && <BumpsHotmartPanel productId={product.id} />}
                 {product.outline && <MockupsPanel productId={product.id} />}
               </>

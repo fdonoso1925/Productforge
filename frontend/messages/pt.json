@@ -467,6 +467,19 @@
         "inUse": "O card do produto já usa uma imagem para a Hotmart. Crie de novo para trocar."
       }
     },
+    "checkoutBanner": {
+      "title": "Banner para o checkout da Hotmart",
+      "hint": "O banner do topo do checkout, em versão computador e celular: sua capa no pack sobre uma foto do tema, com o nome do produto, a promessa, os bônus incluídos e a sua marca. Sem preços, descontos nem selos inventados.",
+      "cta": "Criar banner do checkout",
+      "remake": "Criar de novo",
+      "making": "Desenhando o banner…",
+      "download": "Baixar banner {variant}",
+      "variants": {
+        "desktop": "Computador · 1920 × 640",
+        "mobile": "Celular · 1080 × 540"
+      },
+      "specs": "JPEG com menos de 1 MB. Na Hotmart: Produtos → seu produto → Checkout → editar → bloco de imagem acima do formulário. Envie o de computador na visão «Monitor» e o de celular em «Celular» (são configurados separadamente). A Hotmart não publica uma medida exata para este banner: confira como fica na pré-visualização do editor."
+    },
     "bumpsHotmart": {
       "title": "Order bumps para a Hotmart",
       "hint": "Cada order bump é cadastrado na Hotmart como um produto separado. Aqui estão o nome, uma descrição com mais de 200 caracteres (montada com o conteúdo do pacote, sem IA) e a imagem quadrada com a capa dele.",
