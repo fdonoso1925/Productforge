@@ -370,6 +370,10 @@ export const api = {
   savedHotmartImage: (productId: string) =>
     call<{ urls: Record<string, string> }>(`/products/${productId}/hotmart-image`),
   savedMockups: (productId: string) => call<{ urls: Record<string, string> }>(`/products/${productId}/mockups`),
+  savedCheckoutBanner: (productId: string) =>
+    call<{ urls: Record<string, string> }>(`/products/${productId}/checkout-banner`),
+  productCheckoutBanner: (productId: string) =>
+    call<{ urls: Record<string, string> }>(`/products/${productId}/checkout-banner`, { method: "POST" }),
   productHotmartImage: (productId: string) =>
     call<{ urls: Record<string, string> }>(`/products/${productId}/hotmart-image`, { method: "POST" }),
   productMockups: (productId: string) =>

@@ -17,6 +17,8 @@ from app.content.schemas import Format, Market, PackageOutline, PackageRequest
 from app.db.supabase import NotFound
 from app.deps import ServicesDep
 from app.generators import bump_preview
+from app.generators.checkout_banner import SIZES as BANNER_SIZES
+from app.generators.checkout_banner import bonus_text, render_checkout_banner
 from app.generators.cover import (
     CoverSpec,
     image_exists,
@@ -550,6 +552,67 @@ async def make_hotmart_image(
         services, product, user.id, role="main", order=0, title=title, prefix="imagen"
     )
     return HotmartImageResponse(urls=urls)
+
+
+class CheckoutBannerResponse(BaseModel):
+    # «desktop» (1920×640) y «mobile» (1080×540): el banner del encabezado del checkout
+    urls: dict[str, str]
+
+
+def banner_path(user_id: UUID | str, product_id: UUID | str, variant: str) -> str:
+    return f"{user_id}/{product_id}/hotmart/banner-{variant}.jpg"
+
+
+@router.get("/{product_id}/checkout-banner")
+async def saved_checkout_banner(
+    product_id: UUID, user: User, services: ServicesDep
+) -> CheckoutBannerResponse:
+    """Los banners del checkout ya creados (vacío si nunca se crearon)."""
+    await owned_product(services, product_id, user)
+    paths = {banner_path(user.id, product_id, v): v for v in BANNER_SIZES}
+    found = await services.storage.existing_signed_urls(list(paths), SIGNED_URL_SECONDS)
+    return CheckoutBannerResponse(urls={paths[p]: url for p, url in found.items()})
+
+
+@router.post("/{product_id}/checkout-banner", dependencies=[Depends(work_rate_limit)])
+async def make_checkout_banner(
+    product_id: UUID, user: User, services: ServicesDep
+) -> CheckoutBannerResponse:
+    """Banner para el encabezado del checkout de Hotmart, en escritorio y celular: la foto del
+    tema, el nombre y la promesa del producto, cuántos bonus trae y el pack con la portada real.
+    Sin IA (la foto es la misma de la imagen de Hotmart) y sin precios ni textos inventados."""
+    product = await owned_product(services, product_id, user)
+    outline = product.get("outline") or {}
+    if not outline:
+        raise unprocessable("el producto aún no tiene portada")
+    main = outline.get("main") or {}
+    title = outline.get("product_name") or product.get("title") or ""
+    template = await asyncio.to_thread(
+        load_template, services.settings.templates_dir, product["template_id"]
+    )
+    fonts = fonts_from(template, services.settings.templates_dir)
+    mockup = await cover_mockup(services, product, user.id, "main", 0, main)
+    photo = await scene_photo(services, product, user.id, key="main", role="main", order=0)
+    brand = await load_brand(services.storage, user.id)
+    bonus = bonus_text(product.get("market") or "", len(outline.get("bonuses") or []))
+    urls: dict[str, str] = {}
+    for variant in BANNER_SIZES:
+        jpg = await asyncio.to_thread(
+            render_checkout_banner,
+            mockup,
+            template,
+            fonts,
+            title,
+            main.get("promise") or "",
+            variant=variant,
+            bonus=bonus,
+            photo=photo,
+            brand=brand,
+        )
+        path = banner_path(user.id, product_id, variant)
+        await services.storage.upload(path, jpg, "image/jpeg")
+        urls[variant] = await services.storage.signed_url(path, SIGNED_URL_SECONDS)
+    return CheckoutBannerResponse(urls=urls)
 
 
 class BumpHotmart(BaseModel):
