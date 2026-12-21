@@ -1,5 +1,6 @@
 """Creativos, fase 5: CSV de copys, ZIP, URLs de la galería y copia del lote a Google Drive."""
 
+import asyncio
 import csv
 import io
 import zipfile
@@ -267,3 +268,33 @@ def test_a_revoked_connection_stops_the_copy_without_touching_the_batch() -> Non
     w.run_worker()
     assert w.client.get(f"/ads/batches/{batch_id}/drive").json()["status"] == "error"
     assert w.batches.rows[batch_id]["status"] == "ready" and w.storage.objects
+
+
+def test_drive_copy_puts_ready_videos_in_their_own_folder_inside_the_batch() -> None:
+    target = FakeTarget()
+    w, batch_id = rendered_world(target)
+    render_everything(w, batch_id)
+    ready = f"u/ads/{batch_id}/videos/prod_es_dolor_video_9x16_v1.mp4"
+    w.storage.objects[ready] = b"mp4"
+    asyncio.run(
+        w.videos.insert(
+            {
+                "batch_id": batch_id,
+                "status": "ready",
+                "filename": "prod_es_dolor_video_9x16_v1.mp4",
+                "storage_path": ready,
+            }
+        )
+    )
+    asyncio.run(w.videos.insert({"batch_id": batch_id, "filename": "pendiente.mp4"}))
+    w.client.post(f"/ads/batches/{batch_id}/drive")
+    w.run_worker()
+
+    videos = [(p, m) for _, p, _, m in target.uploads if p.endswith(".mp4")]
+    assert len(videos) == 1  # el que no está listo no se sube
+    path, mime = videos[0]
+    assert path.split("/")[-2] == "videos" and mime == "video/mp4"
+    folder = next(p for _, p, _, _ in target.uploads if p.endswith("/copys.csv"))
+    assert path.startswith(folder.removesuffix("copys.csv"))
+    status = w.client.get(f"/ads/batches/{batch_id}/drive").json()
+    assert (status["status"], status["uploaded"], status["total"]) == ("done", 6, 6)

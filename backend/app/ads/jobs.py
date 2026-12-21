@@ -36,6 +36,7 @@ from app.templates_engine.model import Template, load_template
 logger = logging.getLogger("productforge.ads")
 
 PNG = "image/png"
+MP4 = "video/mp4"
 RENDER_CONCURRENCY = 2
 FALLBACK_TEMPLATE = "headline_bold"  # sin imagen disponible, el anuncio sale solo con texto
 
@@ -685,7 +686,8 @@ DRIVE_CONCURRENCY = 3
 
 
 async def run_ad_drive(job: dict, deps: AdDeps) -> None:
-    """Copia a Drive las imágenes compuestas del lote y su CSV. Storage sigue siendo la fuente."""
+    """Copia a Drive las imágenes compuestas del lote, su CSV y los videos listos (en `videos/`
+    dentro de la carpeta del lote). Storage sigue siendo la fuente."""
     from app.ads.export import build_csv, drive_folder
     from app.storage.google_drive import NotConnected
 
@@ -701,7 +703,13 @@ async def run_ad_drive(job: dict, deps: AdDeps) -> None:
         for c in await deps.creatives.list_for_batch(batch["id"])
         if c["status"] == "rendered" and c.get("storage_path")
     ]
-    state = {"status": "uploading", "total": len(creatives) + 1, "uploaded": 0, "failed": 0}
+    videos = [
+        v
+        for v in (await deps.videos.list_for_batch(batch["id"]) if deps.videos else [])
+        if v.get("status") == "ready" and v.get("storage_path")
+    ]
+    total = len(creatives) + len(videos) + 1
+    state = {"status": "uploading", "total": total, "uploaded": 0, "failed": 0}
     await deps.batches.update(batch["id"], drive={**state, "folder": folder})
     semaphore = asyncio.Semaphore(DRIVE_CONCURRENCY)
 
@@ -720,8 +728,21 @@ async def run_ad_drive(job: dict, deps: AdDeps) -> None:
             await deps.creatives.update(c["id"], remote_id=remote.id, remote_url=remote.url)
             state["uploaded"] += 1
 
+    async def video(v: dict) -> None:
+        async with semaphore:
+            try:
+                data = await deps.storage.download(v["storage_path"])
+                await target.upload(user_id, f"{folder}/videos/{v['filename']}", data, MP4)
+            except NotConnected:
+                raise
+            except Exception as exc:
+                logger.warning("falló la subida de un video: %s", type(exc).__name__)
+                state["failed"] += 1
+                return
+            state["uploaded"] += 1
+
     try:
-        await asyncio.gather(*(one(c) for c in creatives))
+        await asyncio.gather(*(one(c) for c in creatives), *(video(v) for v in videos))
         try:
             csv = build_csv(batch["market"], creatives)
             await target.upload(user_id, f"{folder}/copys.csv", csv, "text/csv")
