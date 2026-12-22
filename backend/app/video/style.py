@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import ImageFont
 
-from app.ads.render import readable
+from app.ads.render import readable, veil_color
 from app.generators.cover_image import contrast, hex_rgb, luminance
 from app.templates_engine.fonts import font_path
 from app.templates_engine.model import Template
@@ -43,11 +43,15 @@ class VideoPalette:
     good: str = SUCCESS
 
 
-def palette_from(template: Template) -> VideoPalette:
-    """Fondo = color principal de la marca; texto y acento siempre legibles sobre él."""
+def palette_from(template: Template, photo: bool = False) -> VideoPalette:
+    """Fondo = color principal de la marca; texto y acento siempre legibles sobre él.
+
+    Con foto de fondo, el texto no va sobre la marca sino sobre el velo (la marca oscurecida,
+    como en los anuncios): todo se mide contra ese color, así el texto pensado para la marca
+    (p. ej. azul marino sobre naranja) no desaparece sobre la foto; pasa a claro."""
     p = template.palette
-    bg = p.primary
-    text = readable(p.on_primary, bg)
+    bg = veil_color(p.primary) if photo else p.primary
+    text = readable(p.on_primary, bg, p.background)
     accent = p.accent
     # El acento se usa en palabras grandes (la idea clave): debe leerse como texto grande (3:1).
     if contrast(luminance(hex_rgb(accent)), luminance(hex_rgb(bg))) < 3.0:

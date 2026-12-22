@@ -825,7 +825,13 @@
       "author": "Autor (opcional, como quer que apareça)",
       "text": "Texto exato da prova",
       "add": "Adicionar prova",
-      "remove": "Remover prova"
+      "remove": "Remover prova",
+      "suggestions": {
+        "title": "Sugeridas do pacote",
+        "hint": "Números reais contados no conteúdo do seu pacote. Aprove para que os anúncios possam usá-los como dado; as descartadas não aparecem de novo. Nunca são citadas como depoimento.",
+        "approve": "Aprovar",
+        "dismiss": "Descartar"
+      }
     },
     "wizard": {
       "title": "Novo lote de anúncios",
@@ -960,7 +966,8 @@
       },
       "refreshPhotos": "{count, plural, one {Buscar de novo a foto de # anúncio} other {Buscar de novo as fotos de # anúncios}}",
       "refreshPhotosConfirm": "Confirmar: buscar fotos novas",
-      "imagePack": "Imagens para criar você"
+      "imagePack": "Imagens para criar você",
+      "bulkImages": "Enviar minhas imagens"
     },
     "editor": {
       "title": "Editar texto",
@@ -1292,7 +1299,30 @@
       "uploading": "Enviando…",
       "useAuto": "Voltar à foto automática",
       "ownImage": "Com sua imagem",
-      "uploadHint": "JPG, PNG ou WebP com pelo menos 800 px de lado. É usada em todos os formatos deste anúncio e recortada para cada um."
+      "uploadHint": "JPG, PNG ou WebP com pelo menos 800 px de lado. É usada em todos os formatos deste anúncio e recortada para cada um.",
+      "bulk": {
+        "title": "Enviar todas de uma vez",
+        "hint": "Escolha todas as imagens que você gerou com os prompts. Elas são atribuídas pelo número do anúncio no nome do arquivo e, se tiver, pelo formato (ex.: «3.png» ou «3_9x16.png»). Uma imagem por anúncio vai em todos os formatos. Revise a atribuição antes de enviar.",
+        "choose": "Escolher imagens",
+        "ad": "Anúncio",
+        "format": "Formato",
+        "skip": "Não usar",
+        "allFormats": "Todos os formatos",
+        "remove": "Remover",
+        "upload": "Enviar {images} imagens ({ads} formatos)",
+        "uploading": "Enviando {done} de {total}…",
+        "cancel": "Cancelar",
+        "done": "Pronto: {count} formatos estão sendo recompostos com suas imagens.",
+        "uploadNew": "Criar {ads} formatos novos com {images} imagens",
+        "doneNew": "Pronto: {count} formatos novos estão sendo criados com suas imagens. Os anúncios originais não mudam.",
+        "mode": {
+          "label": "O que faço com estas imagens?",
+          "new": "Criar anúncios novos",
+          "newHint": "Copia o texto do anúncio escolhido e coloca sua imagem de fundo. O original fica como está.",
+          "replace": "Trocar a imagem desses anúncios",
+          "replaceHint": "Sua imagem substitui o fundo do anúncio escolhido."
+        }
+      }
     },
     "videos": {
       "title": "Vídeos para Reels e o feed",

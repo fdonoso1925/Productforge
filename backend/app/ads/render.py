@@ -53,10 +53,12 @@ LABELS = {
         "step": "Passo",
     },
 }
-MIN_VEIL, MAX_VEIL = 0.28, 0.9
+MIN_VEIL, MAX_VEIL = 0.4, 0.92
 FULL_BLEED = 0.9  # un objeto de imagen que cubre tanto de la página es el fondo, no contenido
 SUCCESS, DANGER = "#16A34A", "#DC2626"
 MIN_TEXT_CONTRAST = 4.5
+# Sobre una foto la textura (papel, dibujos, hojas) estorba más que un color liso: se exige AAA.
+PHOTO_TEXT_CONTRAST = 7.0
 LARGE_TEXT_CONTRAST = 3.0
 MIN_ACCENT_CONTRAST = 2.0  # botones y marcas de color deben distinguirse del fondo
 A4_RATIO = 210 / 297
@@ -194,16 +196,17 @@ def rgba(color: str, alpha: float) -> str:
 def photo_veil(jpeg: bytes, bg: str, fg: str, spec: RatioSpec) -> float:
     """Opacidad mínima del velo (color `bg`) para que el texto `fg` se lea sobre la foto.
 
-    Se mira la banda donde va el texto (la zona segura) y se exige contraste con el 90 % de sus
-    píxeles más claros (o más oscuros si el texto es oscuro): una mancha clara detrás de una
-    palabra la vuelve ilegible aunque el promedio sea oscuro."""
+    Se mira la banda donde va el texto (la zona segura) y se exige contraste con el 97 % de sus
+    píxeles más claros (o más oscuros si el texto es oscuro): una mancha clara (papel, cuaderno,
+    ventana) detrás de una palabra la vuelve ilegible aunque el promedio sea oscuro."""
     from PIL import Image
 
-    image = Image.open(io.BytesIO(jpeg)).convert("RGB").resize((54, 96), Image.Resampling.BILINEAR)
+    w, h = 108, round(108 * spec.height / spec.width)
+    image = Image.open(io.BytesIO(jpeg)).convert("RGB").resize((w, h), Image.Resampling.BOX)
     pad = spec.pad
-    y0 = round(96 * pad["top"] / spec.height)
-    y1 = round(96 * (spec.height - pad["bottom"]) / spec.height)
-    pixels = list(image.crop((0, y0, 54, max(y1, y0 + 1))).get_flattened_data())
+    y0 = round(h * pad["top"] / spec.height)
+    y1 = round(h * (spec.height - pad["bottom"]) / spec.height)
+    pixels = list(image.crop((0, y0, w, max(y1, y0 + 1))).get_flattened_data())
     text_l, veil = luminance(hex_rgb(fg)), hex_rgb(bg)
 
     def worst(alpha: float) -> float:
@@ -213,19 +216,25 @@ def photo_veil(jpeg: bytes, bg: str, fg: str, spec: RatioSpec) -> float:
             )
             for px in pixels
         )
-        probe = lums[int(len(lums) * 0.9)] if text_l > 0.5 else lums[int(len(lums) * 0.1)]
+        probe = lums[int(len(lums) * 0.97)] if text_l > 0.5 else lums[int(len(lums) * 0.03)]
         return contrast(text_l, probe)
 
     alpha = MIN_VEIL
-    while alpha < MAX_VEIL and worst(alpha) < MIN_TEXT_CONTRAST:
+    while alpha < MAX_VEIL and worst(alpha) < PHOTO_TEXT_CONTRAST:
         alpha = round(alpha + 0.05, 2)
     return min(alpha, MAX_VEIL)
 
 
-def scheme_colors(template: Template, scheme: str) -> dict[str, str]:
-    """Paleta del anuncio a partir de la plantilla del producto, con el contraste garantizado."""
+def scheme_colors(template: Template, scheme: str, on: str | None = None) -> dict[str, str]:
+    """Paleta del anuncio a partir de la plantilla del producto, con el contraste garantizado.
+
+    `on`: el color REAL detrás del texto cuando hay foto (el velo, la marca oscurecida). Todo se
+    mide contra él: el texto pensado para el color de marca (p. ej. azul marino sobre naranja)
+    desaparecería sobre el velo oscuro, así que pasa al claro de la paleta o a blanco."""
     p = template.palette
-    if scheme == "bold":
+    if on is not None:
+        bg, fg = on, readable(p.on_primary, on, p.background)
+    elif scheme == "bold":
         bg, fg = p.primary, p.on_primary
     else:
         bg, fg = p.background, p.text
@@ -439,9 +448,11 @@ class AdRenderer:
         if tpl.uses_image and bg_jpeg is None:
             raise MissingImage(template_id)
         # Con foto de fondo, el texto va sobre un velo del color de marca: siempre esquema «bold».
-        c = scheme_colors(
-            product_template, "bold" if bg_jpeg and tpl.supports_image else tpl.scheme
-        )
+        photo = bg_jpeg is not None and tpl.supports_image
+        c = scheme_colors(product_template, "bold" if photo else tpl.scheme)
+        veil_hex = veil_color(c["bg"])
+        if photo:  # el texto va sobre el velo, no sobre el color de marca
+            c = scheme_colors(product_template, "bold", on=veil_hex)
         c["mk"] = DANGER if copy.mark == "cross" else SUCCESS
         faces = product_template.font_faces()
         caveat = font_path(self.templates_dir / "_fonts", "Caveat", 700)
@@ -451,7 +462,6 @@ class AdRenderer:
             "data:image/png;base64," + base64.b64encode(mockup_png).decode() if mockup_png else None
         )  # portada plana (opaca) o mockup con transparencia: la plantilla los trata distinto
         bg_uri = "data:image/jpeg;base64," + base64.b64encode(bg_jpeg).decode() if bg_jpeg else None
-        veil_hex = veil_color(c["bg"])
         veil = photo_veil(bg_jpeg, veil_hex, c["fg"], spec) if bg_jpeg else 0.0
         page = self._env.get_template("page.html.j2")
         pdf = b""

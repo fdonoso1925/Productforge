@@ -291,6 +291,19 @@ def test_colors_always_have_readable_text_and_visible_buttons(product, scheme: s
     assert contrast(lum(c["accent_text"]), lum(c["bg"])) >= 3.0  # kicker y precio
 
 
+@pytest.mark.parametrize("product", PRODUCT_TEMPLATES, ids=lambda t: t.id)
+def test_over_a_photo_text_is_measured_against_the_veil_not_the_brand(product) -> None:
+    """El caso real: marca naranja con texto azul marino. Sobre la foto el fondo es el velo (la
+    marca oscurecida) y ese azul desaparecía: todo debe leerse contra el velo."""
+    veil = ads_render.veil_color(product.palette.primary)
+    c = scheme_colors(product, "bold", on=veil)
+    lum = lambda hex_: luminance(hex_rgb(hex_))  # noqa: E731
+    assert c["bg"] == veil
+    assert contrast(lum(c["fg"]), lum(veil)) >= 7.0  # texto claro y bien marcado
+    assert contrast(lum(c["accent_text"]), lum(veil)) >= 3.0
+    assert contrast(lum(c["accent_fg"]), lum(c["accent"])) >= 4.5
+
+
 def test_readable_picks_a_legible_color() -> None:
     assert readable("#FFFFFF", "#FFFFFF") == "#111827"
     assert readable("#111827", "#FFFFFF") == "#111827"

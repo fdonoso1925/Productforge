@@ -341,6 +341,43 @@ def apply_watermark(
     return out.convert(image.mode) if image.mode in ("RGB", "RGBA") else out.convert("RGB")
 
 
+def video_mark_size(width: int, height: int) -> tuple[int, int]:
+    """Alto del sello y margen para un video de ese tamaño (para reservarle su franja)."""
+    side = min(width, height)
+    return max(18, round(side * MARK_HEIGHT)), round(side * MARK_MARGIN)
+
+
+def video_mark(
+    frames: list[Image.Image], brand: Brand | None, *, safe=None, top_only: bool = False
+) -> tuple[Image.Image, tuple[int, int]] | None:
+    """La marca para un video: el mismo sello de las imágenes, en UNA esquina fija para todo el
+    video (que no salte entre escenas), la que tiene menos detalle sumando un cuadro de cada
+    escena y siempre dentro de la zona segura. Sin marca, None."""
+    if brand is None or not brand.active() or not frames:
+        return None
+    w, h = frames[0].size
+    mark_h, margin = video_mark_size(w, h)
+    badge = _badge(brand, mark_h)
+    if badge.width > w * 0.6:
+        scale = w * 0.6 / badge.width
+        badge = badge.resize(
+            (round(badge.width * scale), max(1, round(badge.height * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    spots = corner_boxes((w, h), badge.size, margin, safe)
+    if top_only:  # la franja reservada está arriba
+        spots = [s for s in spots if s[0].startswith("top")]
+    edges = [f.convert("L").filter(ImageFilter.FIND_EDGES) for f in frames]
+
+    def cost(index: int) -> float:
+        x, y = spots[index][1]
+        box = (x, y, x + badge.width, y + badge.height)
+        return sum(_busyness(e, box) for e in edges) + index * 0.5
+
+    x, y = spots[min(range(len(spots)), key=cost)][1]
+    return badge, (max(0, x), max(0, y))
+
+
 def watermark_bytes(
     data: bytes, brand: Brand | None, fmt: str = "JPEG", *, quality: int = 92, safe=None
 ) -> bytes:

@@ -14,6 +14,7 @@ from pathlib import Path
 import imageio_ffmpeg
 from PIL import Image
 
+from app.brand import Brand, video_mark, video_mark_size
 from app.generators.bump_preview import inside_mockup
 from app.generators.mockups import Spine, cached_mockup
 from app.templates_engine.model import Template
@@ -21,6 +22,8 @@ from app.video.audio import wav_bytes
 from app.video.engine import (
     DURATION,
     FPS,
+    SAFE,
+    SIZES,
     background,
     build_scenes,
     choose_look,
@@ -32,6 +35,12 @@ from app.video.schemas import VideoRatio, VideoScript
 from app.video.style import fonts_from, palette_from
 
 THUMB_AT = 2.6  # el gancho ya completo: buena miniatura
+SAFE_SIDES = 0.06  # margen lateral de Meta (Reels/Stories) para la marca
+MARK_GAP = 24  # aire entre la marca y el contenido de la escena
+
+
+def ratio_of(lay) -> VideoRatio:
+    return next(r for r, size in SIZES.items() if size == (lay.W, lay.H))
 
 
 class VideoRenderError(RuntimeError):
@@ -74,8 +83,9 @@ def _scenes(
     photo: Image.Image | None = None,
     sheets: list[Image.Image] | None = None,
     seed: str = "video",
+    reserve_top: int = 0,
 ):
-    pal = palette_from(template)
+    pal = palette_from(template, photo=photo is not None)
     fonts = fonts_from(template, templates_dir)
     book = bundle = None
     if cover_png:
@@ -100,6 +110,7 @@ def _scenes(
         photo=photo,
         sheets=sheets,
         look=choose_look(seed),
+        reserve_top=reserve_top,
     )
     return pal, lay, scenes
 
@@ -133,6 +144,22 @@ def preview_frames(
     return out
 
 
+def brand_mark(lay, scenes, pal, seed: str, brand: Brand | None):
+    """El logo y nombre del usuario (Ajustes → Tu marca), como en las imágenes: una esquina fija
+    dentro de la zona segura de Meta, la más tranquila de un cuadro de cada escena."""
+    if brand is None or not brand.active():
+        return None
+    base, shapes = background(lay, pal, seed)
+    samples, offset = [], 0.0
+    for scene in scenes:
+        t = scene.dur - 0.4
+        samples.append(frame_at(lay, scene, t, base, shapes, offset + t).convert("RGB"))
+        offset += scene.dur
+    top = SAFE[ratio_of(lay)][0]  # la zona segura de Meta, no el inicio del contenido
+    safe = (SAFE_SIDES, top, SAFE_SIDES, (lay.H - lay.bottom) / lay.H)
+    return video_mark(samples, brand, safe=safe, top_only=True)
+
+
 def render_video(
     script: VideoScript,
     *,
@@ -146,12 +173,18 @@ def render_video(
     pages: Image.Image | None = None,
     photo: Image.Image | None = None,
     sheets: list[Image.Image] | None = None,
+    brand: Brand | None = None,
 ) -> VideoResult:
+    reserve = 0
+    if brand is not None and brand.active():
+        mark_h, margin = video_mark_size(*SIZES[ratio])
+        reserve = margin + mark_h + MARK_GAP  # franja propia de la marca: nada la tapa
     pal, lay, scenes = _scenes(
         script, product_name, template, templates_dir, ratio, cover_png, spine, pages, photo,
-        sheets, seed,
+        sheets, seed, reserve,
     )  # fmt: skip
     events = timeline(scenes)
+    mark = brand_mark(lay, scenes, pal, seed, brand)
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     thumb: Image.Image | None = None
     with tempfile.TemporaryDirectory(prefix="pf-video-") as tmp:
@@ -173,6 +206,8 @@ def render_video(
         try:
             for index, frame in enumerate(render_frames(lay, scenes, pal, seed)):
                 rgb = frame.convert("RGB")
+                if mark is not None:
+                    rgb.paste(mark[0], mark[1], mark[0])
                 if index == thumb_index:
                     thumb = rgb
                 proc.stdin.write(rgb.tobytes())

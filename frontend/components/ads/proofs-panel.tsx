@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Check, Sparkles, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ export function ProofsPanel({ productId }: { productId?: string }) {
   const [author, setAuthor] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [suggestions, setSuggestions] = useState<{ key: string; text: string }[]>([]);
+  const [deciding, setDeciding] = useState<string | null>(null);
 
   // Sube al agregar o quitar una prueba para volver a leer la lista.
   const [nonce, setNonce] = useState(0);
@@ -39,6 +41,34 @@ export function ProofsPanel({ productId }: { productId?: string }) {
       alive = false;
     };
   }, [productId, nonce]);
+
+  // Datos reales del paquete (hojas, capítulos, bonus…) para aprobar o descartar.
+  useEffect(() => {
+    if (!productId) return;
+    let alive = true;
+    api
+      .adsProofSuggestions(productId)
+      .then((list) => alive && setSuggestions(list))
+      .catch(() => alive && setSuggestions([]));
+    return () => {
+      alive = false;
+    };
+  }, [productId, nonce]);
+
+  const decide = async (text: string, approve: boolean) => {
+    if (!productId) return;
+    setDeciding(text);
+    setError(null);
+    try {
+      if (approve) await api.adsAddProof({ kind: "stat", text, author: null, product_id: productId });
+      else await api.adsDismissProofSuggestion(productId, text);
+      reload();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setDeciding(null);
+    }
+  };
 
   const add = async () => {
     setPending(true);
@@ -72,6 +102,34 @@ export function ProofsPanel({ productId }: { productId?: string }) {
         <p className="text-sm text-muted-foreground">{t("hint")}</p>
       </div>
       {error && <ErrorBox message={error} />}
+      {productId && suggestions.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border border-dashed p-3">
+          <div>
+            <h4 className="flex items-center gap-2 text-sm font-medium">
+              <Sparkles className="size-4" aria-hidden />
+              {t("suggestions.title")}
+            </h4>
+            <p className="text-xs text-muted-foreground">{t("suggestions.hint")}</p>
+          </div>
+          <ul className="flex flex-col gap-2">
+            {suggestions.map((s) => (
+              <li key={s.key} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>{s.text}</span>
+                <span className="flex gap-1">
+                  <Button size="sm" variant="outline" onClick={() => void decide(s.text, true)} disabled={deciding !== null}>
+                    <Check aria-hidden />
+                    {t("suggestions.approve")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void decide(s.text, false)} disabled={deciding !== null}>
+                    <X aria-hidden />
+                    {t("suggestions.dismiss")}
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {proofs && proofs.length > 0 && (
         <ul className="flex flex-col gap-2">
           {proofs.map((p) => (
