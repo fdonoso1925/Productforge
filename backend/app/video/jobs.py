@@ -13,10 +13,19 @@ from uuid import UUID
 from PIL import Image
 
 from app.ads import rules as ad_rules
-from app.ads.jobs import AdDeps, batch_avatars, batch_brief, batch_cover, proofs_from_rows
+from app.ads.jobs import (
+    AdDeps,
+    background_photo,
+    batch_avatars,
+    batch_brief,
+    batch_cover,
+    draft_of,
+    proofs_from_rows,
+)
 from app.ads.marks import strip_marks
 from app.ads.naming import video_path
 from app.ads.schemas import AdBrief, AdCopy, Avatar
+from app.brand import load_brand
 from app.templates_engine.model import load_template
 from app.video import lemo
 from app.video import rules as video_rules
@@ -52,39 +61,74 @@ RATIO_PREFERENCE = {"9x16": ("9x16", "4x5", "1x1"), "4x5": ("4x5", "1x1", "9x16"
 
 
 def photo_source(video: dict, creatives: list[dict]) -> str | None:
-    """La foto de fondo del video: la de un anuncio del mismo ángulo (ya curada para el nicho),
-    del mismo avatar si se puede y en el formato más parecido. Ninguna = sin foto."""
+    """La foto de fondo del video: la de un anuncio del lote (ya curada para el nicho), del
+    mismo ángulo si se puede, después del mismo avatar y en el formato más parecido."""
     usable = [
         c
         for c in creatives
         if c.get("base_image_path")
         and c.get("status") != "discarded"
-        and c["angle"] == video["angle"]
+        and c.get("image_provider") != "own"
+    ]
+    usable += [  # la imagen que subió el usuario también es del tema, pero va al final
+        c
+        for c in creatives
+        if c.get("base_image_path")
+        and c.get("status") != "discarded"
+        and c.get("image_provider") == "own"
     ]
     if not usable:
         return None
     order = RATIO_PREFERENCE.get(video["ratio"], ())
 
-    def rank(c: dict) -> tuple[int, int]:
+    def rank(c: dict) -> tuple[int, int, int, int]:
         ratio = order.index(c["ratio"]) if c["ratio"] in order else len(order)
-        return (0 if c["avatar"] == video["avatar"] else 1, ratio)
+        return (
+            0 if c["angle"] == video["angle"] else 1,
+            1 if c.get("image_provider") == "own" else 0,
+            0 if c["avatar"] == video["avatar"] else 1,
+            ratio,
+        )
 
     return min(usable, key=rank)["base_image_path"]
 
 
-async def video_photo(deps: AdDeps, video: dict, creatives: list[dict]) -> Image.Image | None:
-    """Accesoria: si no se puede bajar, el video sale con el fondo de color."""
+async def video_photo(
+    deps: AdDeps, batch: dict, video: dict, creatives: list[dict]
+) -> Image.Image | None:
+    """Todo video lleva una foto del tema de fondo: la de un anuncio del lote o, si ningún
+    anuncio tiene foto todavía, una nueva del tema (mismo buscador y curador de los anuncios,
+    con la escena de un anuncio del mismo ángulo). Sin ninguna, fondo de color."""
     path = photo_source(video, creatives)
-    if path is None:
+    if path is not None:
+        try:
+            data = await deps.storage.download(path)
+            image = Image.open(io.BytesIO(data))
+            image.load()
+            return image
+        except Exception:
+            logger.warning("video %s: no se pudo usar la foto del anuncio", video["id"])
+    if deps.images is None:
         return None
-    try:
-        data = await deps.storage.download(path)
-        image = Image.open(io.BytesIO(data))
-        image.load()
-        return image
-    except Exception:
-        logger.warning("video %s: no se pudo usar la foto de fondo", video["id"])
-        return None
+    drafts = sorted(
+        (c for c in creatives if c.get("status") != "discarded"),
+        key=lambda c: 0 if c["angle"] == video["angle"] else 1,
+    )
+    brief = batch_brief(batch)
+    for creative in drafts[:2]:
+        target = {**creative, "ratio": video["ratio"]}
+        try:
+            routed = await background_photo(
+                deps, batch, target, draft_of(creative), brief.product_name
+            )
+        except Exception:
+            logger.warning("video %s: no se pudo buscar una foto del tema", video["id"])
+            continue
+        if routed is not None:
+            image = Image.open(io.BytesIO(routed.jpeg))
+            image.load()
+            return image
+    return None
 
 
 def avatar_named(batch: dict, name: str) -> Avatar:
@@ -162,7 +206,8 @@ async def run_ad_video(job: dict, deps: AdDeps) -> None:
                     spine=cover.spine,
                     pages=cover.pages,
                     sheets=cover.sheets,
-                    photo=await video_photo(deps, video, creatives),
+                    photo=await video_photo(deps, batch, video, creatives),
+                    brand=await load_brand(deps.storage, user_id),
                 )
         path = video_path(batch["user_id"], batch["id"], video["filename"])
         thumb = path.removesuffix(".mp4") + ".png"

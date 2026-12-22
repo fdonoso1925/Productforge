@@ -324,25 +324,27 @@ def test_the_video_takes_the_curated_photo_of_an_ad_with_the_same_angle() -> Non
         ad("dolor", "Ana", "9x16", None),
     ]
     assert photo_source(video, creatives) == "la-buena.jpg"
-    assert photo_source(video, creatives[:1]) is None  # ningún anuncio del ángulo: sin foto
+    # Sin anuncio del ángulo, la foto de otro anuncio del lote (todas son del tema): nunca color.
+    assert photo_source(video, creatives[:1]) == "otro-angulo.jpg"
+    assert photo_source(video, []) is None
 
 
-def test_with_a_photo_the_hook_and_the_close_show_it_with_a_slow_zoom() -> None:
+def test_with_a_photo_every_scene_shows_it_with_a_slow_zoom() -> None:
     photo = Image.radial_gradient("L").resize((800, 600)).convert("RGB")
     pal = palette_from(BOLD)
     lay, built = build_scenes(
         script(), product_name="Bandeja Única", pal=pal, fonts=fonts_from(BOLD, TEMPLATES),
         photo=photo,
     )  # fmt: skip
-    assert [s.name for s in built if s.backdrop is not None] == ["hook", "cta"]
+    assert all(s.backdrop is not None for s in built)  # nunca un fondo de un solo color
     hook = built[0]
     base, shapes = background(lay, pal, "s")
     start = frame_at(lay, hook, 0.0, base, [], 0.0)
     end = frame_at(lay, hook, hook.dur - 0.01, base, [], hook.dur)
     corner = (0, lay.H - 120, 120, lay.H)  # sin texto: solo la foto
     assert start.crop(corner).tobytes() != end.crop(corner).tobytes()  # la foto se acerca
-    plain = frame_at(lay, built[1], 1.0, base, [], 4.0)
-    assert plain.crop(corner).getcolors(1) is not None  # el resto conserva su fondo de color
+    middle = frame_at(lay, built[1], 1.0, base, [], 4.0)
+    assert middle.crop(corner).getcolors(1) is None  # el problema también lleva la foto
 
 
 def test_scenes_change_behind_a_color_wipe() -> None:
@@ -445,3 +447,64 @@ def test_the_side_wipe_crosses_from_the_left() -> None:
     ).convert("RGB")  # fmt: skip
     accent = Image.new("RGB", (1, 1), pal.accent).getpixel((0, 0))
     assert half.getpixel((10, lay.H // 2)) == accent  # cubre desde la izquierda
+
+
+def test_without_any_ad_photo_the_video_fetches_one_of_the_topic() -> None:
+    """Ningún anuncio del lote tiene foto todavía: el video pide una del tema con la escena de
+    un anuncio del mismo ángulo (no sale con fondo de un solo color)."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.video.jobs import video_photo
+    from tests.test_ads_images import Fake, make_router
+
+    w, batch_id = planned_world()
+    batch = w.batches.rows[batch_id]
+    creatives = list(w.creatives.rows.values())
+    provider = Fake("a")
+    router, storage, *_ = make_router(provider)
+    deps = SimpleNamespace(images=router, creatives=w.creatives, storage=storage)
+    video = {"id": "v1", "angle": creatives[0]["angle"], "avatar": "x", "ratio": "9x16"}
+    image = asyncio.run(video_photo(deps, batch, video, creatives))
+    assert image is not None and provider.calls == 1
+    assert provider.requests[0].aspect == "9:16"
+    assert provider.requests[0].keywords == tuple(creatives[0]["copy"]["stock_keywords"])
+
+
+def test_over_a_photo_the_video_text_stays_readable_even_on_white_paper() -> None:
+    """Con foto, el fondo del video es la marca oscurecida (no el naranja de la marca) y el
+    velo se calcula por foto: texto con contraste AAA aun sobre papel blanco."""
+    from app.generators.cover_image import contrast, hex_rgb, luminance
+    from app.video.engine import veiled_photo
+
+    pal = palette_from(BOLD, photo=True)
+    lum = lambda h: luminance(hex_rgb(h))  # noqa: E731
+    assert contrast(lum(pal.text), lum(pal.bg)) >= 7.0
+    paper = Image.new("RGB", (800, 1400), (245, 245, 240))
+    lay, _ = build_scenes(
+        script(), product_name="Bandeja Única", pal=pal, fonts=fonts_from(BOLD, TEMPLATES),
+        photo=paper,
+    )  # fmt: skip
+    backdrop = veiled_photo(paper, lay, pal).convert("RGB")
+    behind = luminance(backdrop.getpixel((lay.W // 2, lay.H // 2)))
+    assert contrast(lum(pal.text), behind) >= 7.0
+
+
+def test_the_brand_mark_gets_its_own_band_at_the_top_of_every_scene() -> None:
+    """Como en las imágenes, el video lleva el logo y nombre del usuario: en una esquina fija de
+    arriba, dentro de la zona segura de Meta, y el contenido de cada escena empieza debajo."""
+    from app.brand import Brand, video_mark_size
+    from app.video.render import MARK_GAP, brand_mark
+
+    pal = palette_from(BOLD)
+    mark_h, margin = video_mark_size(*SIZES["9x16"])
+    reserve = margin + mark_h + MARK_GAP
+    plain, _ = build_scenes(script(), product_name="X", pal=pal, fonts=fonts_from(BOLD, TEMPLATES))
+    lay, built = build_scenes(
+        script(), product_name="X", pal=pal, fonts=fonts_from(BOLD, TEMPLATES), reserve_top=reserve
+    )
+    assert lay.top == plain.top + reserve  # el contenido baja lo justo
+    badge, (x, y) = brand_mark(lay, built, pal, "s", Brand(name="Mi Marca"))
+    assert y == plain.top + margin  # dentro de la zona segura de Meta (14 % arriba)
+    assert y + badge.height + MARK_GAP <= lay.top  # y nunca encima del contenido
+    assert brand_mark(lay, built, pal, "s", None) is None  # sin marca, video como siempre

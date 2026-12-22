@@ -9,7 +9,7 @@ llama a la IA.
 import asyncio
 import io
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -85,7 +85,8 @@ def available_templates(deps: "AdDeps", brief: AdBrief, proofs: list[AdProof]) -
             continue
         if template_id == "offer_stack" and not brief.price_text.strip():
             continue
-        if template_id == "testimonial" and not proofs:
+        # Un testimonio solo cita testimonios: una cifra del paquete no es la voz de nadie.
+        if template_id == "testimonial" and not any(p.kind == "testimonial" for p in proofs):
             continue
         out.append(template_id)
     return out
@@ -434,6 +435,98 @@ def image_request(
     )
 
 
+def topic_request(
+    creative: dict,
+    draft: CreativeDraft,
+    niche: str,
+    product_name: str = "",
+    exclude: tuple[str, ...] = (),
+) -> ImageRequest:
+    """Segundo intento cuando ninguna foto muestra la escena EXACTA («sala vacía al atardecer
+    con…»): basta una foto claramente del tema del anuncio (mismas palabras clave, curador
+    igual de estricto con lo ajeno: nada de comida, ciudades ni temas de otro nicho)."""
+    base = image_request(creative, draft, niche, product_name)
+    scene = draft.scene.strip()
+    return replace(
+        base,
+        prompt=(
+            f"Any photo clearly about the topic of this ad ({niche}): a real person, place or "
+            f"objects of that topic. It does NOT need to match this exact scene: {scene}"
+        ),
+        exclude=exclude,
+    )
+
+
+def photo_id(routed: RoutedImage | None) -> str:
+    return str((routed.credit or {}).get("id") or "") if routed else ""
+
+
+async def batch_photo(deps: AdDeps, batch: dict, creative: dict) -> RoutedImage | None:
+    """Una foto ya elegida para OTRO anuncio del mismo lote (todas son del tema del producto):
+    primero la del mismo borrador en otro formato, después la del mismo ángulo y si no cualquiera.
+    Se recorta al formato de este anuncio; no cuesta nada."""
+    others = [
+        c
+        for c in await deps.creatives.list_for_batch(batch["id"])
+        if c["id"] != creative["id"]
+        and c.get("base_image_path")
+        and c.get("image_provider")
+        and c.get("image_provider") != OWN
+        and c.get("status") != "discarded"
+    ]
+
+    def rank(c: dict) -> tuple[int, int]:
+        same_group = bool(creative.get("group_id")) and c.get("group_id") == creative["group_id"]
+        return (0 if same_group else 1, 0 if c.get("angle") == creative.get("angle") else 1)
+
+    for other in sorted(others, key=rank):
+        try:
+            data = await deps.storage.download(other["base_image_path"])
+            jpeg = await asyncio.to_thread(fit_image, data, creative["ratio"].replace("x", ":"))
+        except Exception:
+            logger.warning("creativo %s: no se pudo reusar otra foto del lote", creative["id"])
+            continue
+        return RoutedImage(
+            jpeg,
+            other["image_provider"],
+            other.get("image_credit") or {},
+            other["base_image_path"],
+            from_cache=True,
+        )
+    return None
+
+
+async def background_photo(
+    deps: AdDeps,
+    batch: dict,
+    creative: dict,
+    draft: CreativeDraft,
+    product_name: str,
+    *,
+    batch_only: bool = False,
+) -> RoutedImage | None:
+    """La foto de fondo del anuncio, sin rendirse al primer «no»: la escena exacta → una foto
+    del tema → una foto ya elegida en el lote. Solo sin proveedor activo (o sin cuota y sin
+    fotos en el lote) el anuncio queda sin foto."""
+    if deps.images is None:
+        return None
+    user_id = UUID(batch["user_id"])
+    niche = batch["niche"]
+    if not batch_only and (draft.scene.strip() or draft.stock_keywords):
+        routed = await deps.images.get(
+            user_id=user_id, request=image_request(creative, draft, niche, product_name)
+        )
+        if routed is not None:
+            return routed
+        if draft.stock_keywords:
+            routed = await deps.images.get(
+                user_id=user_id, request=topic_request(creative, draft, niche, product_name)
+            )
+            if routed is not None:
+                return routed
+    return await batch_photo(deps, batch, creative)
+
+
 async def switch_to_fallback(deps: AdDeps, batch: dict, creative: dict) -> None:
     """Sin foto disponible el creativo pasa a la plantilla de solo texto (y cambia de nombre)."""
     await switch_template(deps, batch, creative, FALLBACK_TEMPLATE)
@@ -469,13 +562,14 @@ async def render_creative(
     *,
     template: Template,
     mockup: BatchCover | None,
+    batch_only: bool = False,
 ) -> str:
     """Compone, sube y marca el creativo como renderizado. Devuelve la ruta en Storage.
 
-    Todos los anuncios llevan foto de fondo: se pide al router (caché → proveedores → tope
-    diario) para cualquier plantilla que la admita. Si ninguno puede, un anuncio que NO la exige
-    sale igual con su color de marca, y uno que sí (`photo_headline`) pasa a la plantilla de solo
-    texto: el lote nunca se cae."""
+    Todos los anuncios llevan foto de fondo del tema (`background_photo`: escena exacta → foto
+    del tema → foto ya elegida en el lote). Solo si no hay ninguna (sin proveedor ni cuota), un
+    anuncio que NO la exige sale con su color de marca, y uno que sí (`photo_headline`) pasa a
+    la plantilla de solo texto: el lote nunca se cae."""
     brief = batch_brief(batch)
     user_id = UUID(batch["user_id"])
     routed: RoutedImage | None = None
@@ -483,12 +577,9 @@ async def render_creative(
     draft = draft_of(creative)
     if creative.get("image_provider") == OWN and creative.get("base_image_path"):
         routed = await own_image(deps, creative)  # la imagen que subió el usuario manda
-    elif (
-        deps.images and definition.supports_image and (draft.scene.strip() or draft.stock_keywords)
-    ):
-        routed = await deps.images.get(
-            user_id=user_id,
-            request=image_request(creative, draft, batch["niche"], brief.product_name),
+    elif deps.images and definition.supports_image:
+        routed = await background_photo(
+            deps, batch, creative, draft, brief.product_name, batch_only=batch_only
         )
     if routed is None and definition.uses_image:
         await switch_to_fallback(deps, batch, creative)
@@ -520,13 +611,22 @@ async def render_creative(
     png = await asyncio.to_thread(compose, routed)
     verdict = await review_visual(deps, batch, creative, png) if deps.review_visuals else None
     own = routed is not None and routed.provider == OWN  # la foto del usuario no se quita
-    if verdict and verdict.photo_hurts and routed and not own and not definition.uses_image:
-        # La foto no tiene que ver o tapa el texto: se prueba con el color de marca y se queda
-        # la versión que el revisor ve mejor.
-        plain = await asyncio.to_thread(compose, None)
-        second = await review_visual(deps, batch, creative, plain)
-        if second is None or second.score >= verdict.score:
-            png, verdict, routed = plain, second or verdict, None
+    if verdict and verdict.photo_hurts and routed and not own and deps.images:
+        # La foto no convence: se prueba OTRA foto del tema (nunca el color plano: todo anuncio
+        # lleva foto de fondo) y se queda la versión que el revisor ve mejor.
+        current = photo_id(routed)
+        other = await deps.images.get(
+            user_id=user_id,
+            request=topic_request(
+                creative, draft, batch["niche"], brief.product_name,
+                exclude=(current,) if current else (),
+            ),
+        )  # fmt: skip
+        if other is not None and photo_id(other) != current:
+            retry = await asyncio.to_thread(compose, other)
+            second = await review_visual(deps, batch, creative, retry)
+            if second is not None and second.score > verdict.score:
+                png, verdict, routed = retry, second, other
     if verdict is not None and verdict.score < VISUAL_MIN:
         # Se ve flojo: se prueba UNA plantilla distinta con el mismo texto y la misma foto, y se
         # queda la que el revisor ve mejor (nunca cambia el texto).
@@ -660,10 +760,43 @@ async def run_ad_render(job: dict, deps: AdDeps) -> None:
             )
 
     await asyncio.gather(*(one(c) for c in todo))
+    await photo_second_pass(deps, batch, [c["id"] for c in todo], template, mockup)
     rendered_any = done or any(c["status"] == "rendered" for c in everything)
     await deps.batches.update(batch["id"], status="ready" if rendered_any else "error")
     if todo and not done:
         raise RuntimeError("no se pudo componer ningún creativo")
+
+
+async def photo_second_pass(
+    deps: AdDeps,
+    batch: dict,
+    ids: list[str],
+    template: Template,
+    mockup: BatchCover | None,
+) -> None:
+    """Los anuncios se componen en paralelo: uno que no encontró foto nueva pudo correr antes
+    de que sus hermanos tuvieran la suya. Al final se recomponen con una foto ya elegida en el
+    lote (sin buscar de nuevo). Accesorio: si falla, queda como estaba."""
+    if deps.images is None:
+        return
+    rows = {c["id"]: c for c in await deps.creatives.list_for_batch(batch["id"])}
+    if not any(c.get("base_image_path") for c in rows.values()):
+        return
+    for creative_id in ids:
+        creative = rows.get(creative_id)
+        if (
+            creative is None
+            or creative["status"] != "rendered"
+            or creative.get("image_provider")
+            or not deps.renderer.templates[creative["template_id"]].supports_image
+        ):
+            continue
+        try:
+            await render_creative(
+                deps, batch, creative, template=template, mockup=mockup, batch_only=True
+            )
+        except Exception:
+            logger.warning("creativo %s: no se pudo poner una foto del lote", creative_id)
 
 
 def recheck(

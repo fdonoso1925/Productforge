@@ -254,7 +254,7 @@ class Fake:
         return ProviderImage(
             data=jpeg(color=tint(request.keywords)), mime="image/jpeg", provider=self.name,
             cost_usd=self.cost,
-            credit={"provider": self.name},
+            credit={"provider": self.name, "id": self.calls},
         )  # fmt: skip
 
 
@@ -279,7 +279,7 @@ def test_router_uses_the_first_provider_that_can_and_caches_the_scene() -> None:
     )
     again = get(router)
     assert again.from_cache and again.provider == "a" and first.calls == 1  # sin gastar nada
-    assert again.credit == {"provider": "a"}
+    assert again.credit == {"provider": "a", "id": 1}
     assert len(cache.rows) == 1
 
 
@@ -974,7 +974,7 @@ def reviewed_world(verdicts):
     return w, response.json()["batch_id"]
 
 
-def test_the_ai_looks_at_the_finished_ad_and_drops_a_photo_that_hurts_it() -> None:
+def test_a_photo_that_hurts_the_ad_is_swapped_for_another_one_never_for_flat_color() -> None:
     w, batch_id = reviewed_world(
         [
             VisualVerdict(score=4, issues=["La foto no tiene que ver"], photo_hurts=True),
@@ -983,24 +983,61 @@ def test_the_ai_looks_at_the_finished_ad_and_drops_a_photo_that_hurts_it() -> No
     )
     [creative] = render_all(w, batch_id)
     assert creative["status"] == "rendered"
-    # Mira el PNG terminado (no solo el texto), con y sin la foto.
+    # Mira el PNG terminado (no solo el texto), con la primera foto y con otra del tema.
     seen = [i for i in w.llm.images if i]
     assert len(seen) == 2 and all(i[0].startswith(b"\x89PNG") for i in seen)
-    # Sin la foto se ve mejor: se queda sin ella (color de marca) y lo registra.
-    assert creative["image_provider"] is None and creative["base_image_path"] is None
+    # Con la otra foto se ve mejor: se queda con ella (sigue con foto de fondo).
+    assert creative["image_provider"] == "a" and creative["base_image_path"]
+    assert creative["image_credit"]["id"] == 2
     assert creative["score_notes"]["visual"] == {"score": 7, "issues": []}
 
 
-def test_the_photo_stays_when_the_ad_looks_worse_without_it() -> None:
+def test_the_first_photo_stays_when_the_other_one_looks_worse() -> None:
     w, batch_id = reviewed_world(
         [
             VisualVerdict(score=6, issues=["Foto algo cargada"], photo_hurts=True),
-            VisualVerdict(score=5, issues=["Plano y genérico"], photo_hurts=False),
+            VisualVerdict(score=5, issues=["Peor"], photo_hurts=False),
         ]
     )
     [creative] = render_all(w, batch_id)
-    assert creative["image_provider"] == "a" and creative["base_image_path"]
+    assert creative["image_provider"] == "a" and creative["image_credit"]["id"] == 1
     assert creative["score_notes"]["visual"]["score"] == 6
+
+
+def fallback_world(*outcomes):
+    """Un anuncio `headline_bold` en 4:5 y 9:16, con un proveedor que falla lo que se le diga."""
+    drafts = [draft("headline_bold")]
+    reviews = [CreativeReview(index=0, policy=green(), score=score())]
+    w = AdsWorld([CreativeDrafts(creatives=drafts), CreativeReviews(reviews=reviews)])
+    w.provider = Fake("a", outcomes=outcomes)
+    router = make_router(w.provider)[0]
+    router._storage = w.storage
+    build = w.services.ads
+    w.services.ads = lambda: replace(build(), images=router)
+    pick = [{"angle_id": "dolor", "avatar": avatar().name, "count": 1}]
+    response = w.client.post("/ads/batches", json=w.batch_body(picks=pick, ratios=["4x5", "9x16"]))
+    assert response.status_code == 202, response.text
+    w.run_worker()
+    return w, response.json()["batch_id"]
+
+
+def test_when_no_photo_shows_the_exact_scene_a_photo_of_the_topic_is_used() -> None:
+    no = ProviderRejected("ninguna foto muestra la escena")
+    w, batch_id = fallback_world(no, "ok", no, "ok")
+    creatives = render_all(w, batch_id)
+    assert all(c["image_provider"] == "a" and c["base_image_path"] for c in creatives)
+    second = w.provider.requests[1]
+    assert second.keywords == w.provider.requests[0].keywords  # mismas palabras del tema
+    assert "does NOT need to match this exact scene" in second.prompt and second.curate
+
+
+def test_without_any_new_photo_the_ad_reuses_one_already_chosen_in_the_batch() -> None:
+    no = ProviderRejected("ninguna foto muestra la escena")
+    w, batch_id = fallback_world("ok", no, no)  # el 1.º formato la encuentra; el 2.º, ninguna nueva
+    creatives = render_all(w, batch_id)
+    assert all(c["image_provider"] == "a" and c["base_image_path"] for c in creatives)
+    paths = {c["base_image_path"] for c in creatives}
+    assert len(paths) == 1  # el 2.º usa la misma foto del 1.º, recortada a su formato
 
 
 def test_a_failing_visual_review_never_stops_the_ad() -> None:
@@ -1093,3 +1130,75 @@ def test_a_weak_ad_keeps_its_template_when_the_alternative_is_not_better() -> No
     [creative] = render_all(w, batch_id)
     assert creative["template_id"] == "headline_bold"
     assert creative["score_notes"]["visual"]["score"] == 5
+
+
+def test_bulk_upload_puts_each_own_image_on_its_format_in_one_render_job() -> None:
+    w, batch_id = fallback_world()
+    w.services.ads = lambda build=w.services.ads: replace(build(), review_visuals=False)
+    creatives = render_all(w, batch_id)
+    by_ratio = {c["ratio"]: c for c in creatives}
+    ids = [
+        w.client.post("/cover-images", content=jpeg_upload(color=c)).json()["image_id"]
+        for c in ((200, 40, 40), (40, 40, 200))
+    ]
+    calls = len(w.llm.calls)
+    body = {
+        "items": [
+            {"creative_id": by_ratio["4x5"]["id"], "image_id": ids[0]},
+            {"creative_id": by_ratio["9x16"]["id"], "image_id": ids[1]},
+        ]
+    }
+    r = w.client.put(f"/ads/batches/{batch_id}/images", json=body)
+    assert r.status_code == 202, r.text
+    w.run_worker()
+    rows = {c["ratio"]: c for c in w.client.get(f"/ads/batches/{batch_id}").json()["creatives"]}
+    assert rows["4x5"]["base_image_path"].endswith(f"{ids[0]}.jpg")  # cada formato, su imagen
+    assert rows["9x16"]["base_image_path"].endswith(f"{ids[1]}.jpg")
+    assert all(c["image_provider"] == "own" and c["status"] == "rendered" for c in rows.values())
+    assert len(w.llm.calls) == calls  # sin IA
+    # Una imagen ajena o un creativo de otro lote: no se cambia nada.
+    bad = {"items": [{"creative_id": by_ratio["4x5"]["id"], "image_id": str(uuid4())}]}
+    assert w.client.put(f"/ads/batches/{batch_id}/images", json=bad).status_code == 404
+    other = AdsWorld()
+    assert other.client.put(f"/ads/batches/{batch_id}/images", json=body).status_code == 404
+
+
+def test_bulk_upload_can_create_new_ads_and_leave_the_originals_alone() -> None:
+    """Modo «anuncios nuevos»: cada imagen crea un anuncio con el mismo texto y esa imagen de
+    fondo; los formatos del mismo anuncio de origen quedan juntos y el original no cambia."""
+    w, batch_id = fallback_world()
+    w.services.ads = lambda build=w.services.ads: replace(build(), review_visuals=False)
+    creatives = render_all(w, batch_id)
+    before = {c["id"]: c for c in creatives}
+    by_ratio = {c["ratio"]: c for c in creatives}
+    ids = [
+        w.client.post("/cover-images", content=jpeg_upload(color=c)).json()["image_id"]
+        for c in ((200, 40, 40), (40, 40, 200))
+    ]
+    calls = len(w.llm.calls)
+    body = {
+        "mode": "new",
+        "items": [
+            {"creative_id": by_ratio["4x5"]["id"], "image_id": ids[0]},
+            {"creative_id": by_ratio["9x16"]["id"], "image_id": ids[1]},
+        ],
+    }
+    r = w.client.put(f"/ads/batches/{batch_id}/images", json=body)
+    assert r.status_code == 202, r.text
+    w.run_worker()
+    rows = w.client.get(f"/ads/batches/{batch_id}").json()["creatives"]
+    for old in before.values():  # los originales, tal cual
+        now = next(c for c in rows if c["id"] == old["id"])
+        assert now["base_image_path"] == old["base_image_path"]
+        assert now["image_provider"] == old["image_provider"]
+    new = [c for c in rows if c["id"] not in before]
+    assert len(new) == 2 and len({c["group_id"] for c in new}) == 1  # un anuncio, dos formatos
+    assert new[0]["group_id"] != by_ratio["4x5"]["group_id"]
+    got = {c["ratio"]: c for c in new}
+    assert got["4x5"]["base_image_path"].endswith(f"{ids[0]}.jpg")
+    assert got["9x16"]["base_image_path"].endswith(f"{ids[1]}.jpg")
+    assert all(c["image_provider"] == "own" and c["status"] == "rendered" for c in new)
+    assert all(c["copy"] == by_ratio[c["ratio"]]["copy"] for c in new)  # mismo texto
+    assert all(c["parent_creative_id"] == by_ratio[c["ratio"]]["id"] for c in new)
+    assert len({c["filename"] for c in rows}) == len(rows)  # nombres únicos
+    assert len(w.llm.calls) == calls  # sin IA

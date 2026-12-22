@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, ImageIcon, ImagePlus, Languages, Maximize2, Pencil, Repeat2, TrendingUp, Wand2 } from "lucide-react";
+import { Download, ImageIcon, ImagePlus, Images, Languages, Maximize2, Pencil, Repeat2, TrendingUp, Wand2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmButton } from "@/components/product/confirm-button";
@@ -25,7 +25,7 @@ import { formatUsd, useAiCost } from "@/lib/ai-cost";
 import { ApiError, type AdExport, api } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { AdsDrive } from "./ads-drive";
-import { ImagePackPanel } from "./image-pack";
+import { BulkUploadPanel, ImagePackPanel } from "./image-pack";
 import { MetaPanel } from "./meta-panel";
 import { SiteLink } from "@/components/campaigns/site-link";
 import { CreativeEditor } from "./creative-editor";
@@ -66,6 +66,7 @@ export function BatchView({ batchId }: { batchId: string }) {
   const [nonce, setNonce] = useState(0);
   // ¿Hay algún proveedor de fotos activo? Si sí, se ofrece ponerle foto a los anuncios ya hechos.
   const [showImages, setShowImages] = useState(false);
+  const [showBulk, setShowBulk] = useState(false);
   const aiCost = useAiCost("batch_id", batchId, String(nonce));
   const [photosOn, setPhotosOn] = useState(false);
 
@@ -303,7 +304,25 @@ export function BatchView({ batchId }: { batchId: string }) {
                   icon={<ImageIcon aria-hidden />}
                 />
               )}
-              <Button variant="outline" onClick={() => setShowImages((v) => !v)} aria-expanded={showImages}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowBulk((v) => !v);
+                  setShowImages(false);
+                }}
+                aria-expanded={showBulk}
+              >
+                <Images aria-hidden />
+                {t("bulkImages")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowImages((v) => !v);
+                  setShowBulk(false);
+                }}
+                aria-expanded={showImages}
+              >
                 <ImagePlus aria-hidden />
                 {t("imagePack")}
               </Button>
@@ -317,6 +336,7 @@ export function BatchView({ batchId }: { batchId: string }) {
               />
             </div>
           </div>
+          {showBulk && <BulkUploadPanel batchId={batchId} onChanged={refresh} />}
           {showImages && <ImagePackPanel batchId={batchId} onChanged={refresh} />}
           {batch.parent_batch_id && (
             <p className="text-sm text-muted-foreground">

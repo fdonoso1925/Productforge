@@ -6,8 +6,9 @@ Editar un texto y volver a componer no usa IA.
 """
 
 import asyncio
-from typing import Annotated, Any
-from uuid import UUID
+import json
+from typing import Annotated, Any, Literal
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
@@ -16,6 +17,13 @@ from app.ads import jobs as ad_jobs
 from app.ads.image_prompts import as_text as prompts_text
 from app.ads.image_prompts import batch_image_prompts
 from app.ads.insights import winner_angles
+from app.ads.proof_suggestions import (
+    ProofSuggestion,
+    dismissed_path,
+    package_suggestions,
+    parse_dismissed,
+    pending,
+)
 from app.ads.schemas import (
     AdBrief,
     AdCopy,
@@ -122,6 +130,67 @@ class RenderIn(BaseModel):
 class OwnImageIn(BaseModel):
     # Imagen ya subida con `POST /cover-images`; null = volver a la foto automática.
     image_id: UUID | None
+
+
+class BulkImage(BaseModel):
+    creative_id: UUID  # un formato concreto de un borrador
+    image_id: UUID  # ya subida con `POST /cover-images`
+
+
+class BulkImagesIn(BaseModel):
+    items: list[BulkImage] = Field(min_length=1, max_length=200)
+    # replace = la imagen pasa a ser el fondo del anuncio; new = anuncio NUEVO (copia del texto
+    # con esa imagen) y el original queda como estaba.
+    mode: Literal["replace", "new"] = "replace"
+
+
+def own_image_copies(
+    sources: list[tuple[dict, str]], taken: set[str], *, product_name: str, market: str
+) -> list[dict]:
+    """Anuncios nuevos a partir de imágenes propias: mismo texto, ángulo y plantilla que el de
+    origen, con la imagen de fondo. Los formatos de un mismo anuncio de origen quedan juntos en
+    un borrador nuevo (comparten `group_id`); si llega otra imagen para un formato que ese
+    borrador ya tiene, abre otro."""
+    groups: dict[str, list[tuple[str, set[str]]]] = {}
+    rows = []
+    for source, path in sources:
+        slots = groups.setdefault(source["group_id"], [])
+        slot = next((s for s in slots if source["ratio"] not in s[1]), None)
+        if slot is None:
+            slot = (str(uuid4()), set())
+            slots.append(slot)
+        slot[1].add(source["ratio"])
+        filename, version = ad_jobs.next_filename(
+            taken,
+            product_name=product_name,
+            market=market,
+            angle=source["angle"],
+            template_id=source["template_id"],
+            ratio=source["ratio"],
+        )
+        rows.append(
+            {
+                "batch_id": source["batch_id"],
+                "user_id": source["user_id"],
+                "group_id": slot[0],
+                "angle": source["angle"],
+                "avatar": source["avatar"],
+                "template_id": source["template_id"],
+                "ratio": source["ratio"],
+                "copy": source["copy"],
+                "policy_status": source["policy_status"],
+                "policy_notes": source.get("policy_notes"),
+                "pre_score": source.get("pre_score"),
+                "score_notes": None,  # la revisión visual era de la otra imagen
+                "version": version,
+                "filename": filename,
+                "parent_creative_id": source["id"],
+                "image_provider": ad_jobs.OWN,
+                "base_image_path": path,
+                "image_cost_usd": 0,
+            }
+        )
+    return rows
 
 
 class EditIn(BaseModel):
@@ -484,6 +553,69 @@ async def set_own_image(
     return await services.ad_creatives.get(creative_id, user.id)
 
 
+@router.put(
+    "/batches/{batch_id}/images",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(work_rate_limit)],
+)
+async def set_own_images(
+    batch_id: UUID, body: BulkImagesIn, user: User, services: ServicesDep
+) -> JobOut:
+    """Carga masiva: cada imagen propia va de fondo en el formato indicado y el lote se
+    recompone en un solo trabajo (sin IA). Todo o nada: si una no vale, no se cambia ninguna.
+    Con `mode="new"` cada imagen crea un anuncio nuevo y el original no se toca."""
+    batch = await owned_batch(services, batch_id, user)
+    if batch["status"] == "planning":
+        raise HTTPException(status.HTTP_409_CONFLICT, "el lote aún se está planificando")
+    await require_no_active_job(services, batch)
+    all_rows = await services.ad_creatives.list_for_batch(batch["id"])
+    rows = {c["id"]: c for c in all_rows}
+    chosen: dict[str, str] = {}
+    sources: list[tuple[dict, str]] = []
+    for item in body.items:
+        creative = rows.get(str(item.creative_id))
+        if creative is None or creative["status"] == "discarded":
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "creativo no encontrado en el lote")
+        chosen[creative["id"]] = cover_image_path(user.id, item.image_id)
+        sources.append((creative, cover_image_path(user.id, item.image_id)))
+    for image_id in {item.image_id for item in body.items}:
+        if not await image_exists(services.storage, user.id, image_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "imagen no encontrada")
+    if body.mode == "new":
+        new_rows = await services.ad_creatives.insert_many(
+            own_image_copies(
+                sources,
+                {c["filename"] for c in all_rows},
+                product_name=ad_jobs.batch_brief(batch).product_name,
+                market=batch["market"],
+            )
+        )
+        if batch["status"] in ("ready", "error"):
+            await services.ad_batches.update(batch["id"], status="review")
+        job = await services.jobs.enqueue(
+            user_id=user.id,
+            batch_id=batch_id,
+            kind="ad_render",
+            payload={"creative_ids": [r["id"] for r in new_rows], "force": True},
+        )
+        return JobOut(job_id=UUID(job["id"]))
+    for creative_id, path in chosen.items():
+        await services.ad_creatives.update(
+            creative_id,
+            image_provider=ad_jobs.OWN,
+            base_image_path=path,
+            image_credit=None,
+            image_cost_usd=0,
+        )
+    job = await services.jobs.enqueue(
+        user_id=user.id,
+        batch_id=batch_id,
+        kind="ad_render",
+        payload={"creative_ids": list(chosen), "force": True},
+    )
+    return JobOut(job_id=UUID(job["id"]))
+
+
 @router.get("/batches/{batch_id}/image-prompts")
 async def image_prompts(batch_id: UUID, user: User, services: ServicesDep) -> dict:
     """Paquete de imágenes para crear por tu cuenta: búsqueda en Pixabay y prompt de calidad por
@@ -565,6 +697,48 @@ async def add_proof(body: ProofIn, user: User, services: ServicesDep) -> dict:
             "text": body.text.strip(),
             "author": body.author,
         }
+    )
+
+
+class DismissIn(BaseModel):
+    product_id: UUID
+    text: str = Field(min_length=3, max_length=500)
+
+
+async def dismissed_texts(services, user: CurrentUser, product_id: UUID) -> set[str]:
+    try:
+        data = await services.storage.download(dismissed_path(user.id, product_id))
+    except Exception:  # nunca se descartó nada (o no se pudo leer): se ofrecen todas
+        return set()
+    return parse_dismissed(data)
+
+
+@router.get("/proofs/suggestions")
+async def proof_suggestions(
+    product_id: UUID, user: User, services: ServicesDep
+) -> list[ProofSuggestion]:
+    """Datos reales del paquete (hojas, capítulos, ítems, bonus…) que aún no aprobaste ni
+    descartaste. Sin IA: se cuentan en el contenido de cada pieza."""
+    product = await owned_product(services, product_id, user)
+    items = await services.items.list_for_product(product_id)
+    suggestions = package_suggestions(product.get("market") or "", items)
+    approved = await services.ad_proofs.list(user.id, product_id)
+    return pending(suggestions, approved, await dismissed_texts(services, user, product_id))
+
+
+@router.post(
+    "/proofs/suggestions/dismiss",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(work_rate_limit)],
+)
+async def dismiss_suggestion(body: DismissIn, user: User, services: ServicesDep) -> None:
+    """No volver a ofrecer esta sugerencia para el producto (si la cifra cambia, se ofrece otra)."""
+    await owned_product(services, body.product_id, user)
+    texts = await dismissed_texts(services, user, body.product_id)
+    texts.add(body.text.strip())
+    data = json.dumps(sorted(texts), ensure_ascii=False).encode()
+    await services.storage.upload(
+        dismissed_path(user.id, body.product_id), data, "application/json"
     )
 
 

@@ -114,6 +114,10 @@ def check_testimonial(draft: CreativeDraft, proofs: list[AdProof]) -> list[str]:
     proof = next((p for p in proofs if p.id == draft.proof_id), None)
     if proof is None:
         return ["La plantilla testimonial exige proof_id con una prueba real de proofs."]
+    if proof.kind != "testimonial":
+        return [
+            "La plantilla testimonial solo cita pruebas de tipo testimonial, no datos ni cifras."
+        ]
     errors = []
     quote = _plain(draft.image.note)
     if not quote or quote not in _plain(proof.text):

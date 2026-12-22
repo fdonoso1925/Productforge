@@ -19,7 +19,7 @@ from typing import Literal
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from app.generators.cover_image import hex_rgb
+from app.generators.cover_image import contrast, hex_rgb, luminance
 from app.video.schemas import VideoRatio, VideoScript
 from app.video.style import VideoFonts, VideoPalette
 
@@ -43,8 +43,10 @@ ARROW_ROOM = 120  # margen derecho del botón del CTA, donde se mueve la flecha
 WIPE = 0.26  # barrido de color entre escenas (cubre al final de una y destapa al inicio de otra)
 WIPE_SLANT = 0.14  # inclinación del borde del barrido (fracción del ancho)
 PHOTO_ZOOM = 0.1  # acercamiento lento de la foto de fondo durante su escena (Ken Burns)
-PHOTO_VEIL = 0.74  # opacidad del color de fondo sobre la foto: el texto conserva su contraste
-PHOTO_SCENES = ("hook", "cta")  # el gancho detiene el scroll; el cierre vuelve a la escena
+PHOTO_VEIL = 0.74  # opacidad mínima del velo sobre la foto (sube según la foto: `veil_alpha`)
+PHOTO_TEXT_CONTRAST = 7.0  # sobre una foto (textura) se exige AAA, como en los anuncios
+# Todas las escenas llevan la foto del tema de fondo (nunca un color plano), bajo el velo.
+PHOTO_SCENES = tuple(name for name, _ in SCENES)
 
 WORD_STEP = 0.09  # pausa entre palabras del gancho (entran una por una)
 HOOK_DONE = 1.9  # el gancho se lee completo antes de esto (detener el scroll en < 2 s)
@@ -347,11 +349,14 @@ def build_scenes(
     photo: Image.Image | None = None,
     sheets: list[Image.Image] | None = None,
     look: Look | None = None,
+    reserve_top: int = 0,
 ) -> tuple[Layout, list[Scene]]:
+    """`reserve_top`: alto (px) que se deja libre arriba de la zona segura para la marca del
+    usuario; el contenido de todas las escenas empieza debajo y nunca la tapa."""
     look = look or Look()
     W, H = SIZES[ratio]
     top_f, bottom_f = SAFE[ratio]
-    lay = Layout(W, H, round(H * top_f), round(H * (1 - bottom_f)))
+    lay = Layout(W, H, round(H * top_f) + reserve_top, round(H * (1 - bottom_f)))
     cw = lay.content_w
     tall = ratio == "9x16"
     k = 1.0 if tall else 0.92  # el 4:5 tiene un poco menos de alto útil por escena
@@ -533,6 +538,28 @@ def fanned_pages(
     return out
 
 
+def veil_alpha(photo: Image.Image, pal: VideoPalette) -> float:
+    """Opacidad mínima del velo para que el texto (claro u oscuro) tenga contraste AAA con el
+    97 % de los píxeles de la foto: una mancha clara (papel, ventana) no lo vuelve ilegible."""
+    small = photo.convert("RGB").resize((96, 96), Image.Resampling.BOX)
+    pixels = list(small.get_flattened_data())
+    veil = hex_rgb(pal.bg)
+    text_l = luminance(hex_rgb(pal.text))
+
+    def worst(alpha: float) -> float:
+        def blend(px: tuple[int, ...]) -> tuple[int, ...]:
+            return tuple(round((1 - alpha) * c + alpha * v) for c, v in zip(px, veil, strict=True))
+
+        lums = sorted(luminance(blend(px)) for px in pixels)
+        probe = lums[int(len(lums) * 0.97)] if text_l > 0.5 else lums[int(len(lums) * 0.03)]
+        return contrast(text_l, probe)
+
+    alpha = PHOTO_VEIL
+    while alpha < 0.95 and worst(alpha) < PHOTO_TEXT_CONTRAST:
+        alpha = round(alpha + 0.03, 2)
+    return min(alpha, 0.95)
+
+
 def veiled_photo(photo: Image.Image, lay: Layout, pal: VideoPalette) -> Image.Image:
     """La foto recortada al formato (cubre todo) con un velo del color de fondo: el texto se
     diseñó sobre ese color, así que conserva su contraste y la foto se ve viva debajo."""
@@ -541,9 +568,10 @@ def veiled_photo(photo: Image.Image, lay: Layout, pal: VideoPalette) -> Image.Im
     size = (max(lay.W, round(src.width * ratio)), max(lay.H, round(src.height * ratio)))
     src = src.resize(size, Image.Resampling.LANCZOS)
     left, top = (src.width - lay.W) // 2, (src.height - lay.H) // 2
-    src = src.crop((left, top, left + lay.W, top + lay.H)).convert("RGBA")
-    veil = Image.new("RGBA", (lay.W, lay.H), rgba(pal.bg, round(255 * PHOTO_VEIL)))
-    return Image.alpha_composite(src, veil)
+    src = src.crop((left, top, left + lay.W, top + lay.H))
+    alpha = veil_alpha(src, pal)
+    veil = Image.new("RGBA", (lay.W, lay.H), rgba(pal.bg, round(255 * alpha)))
+    return Image.alpha_composite(src.convert("RGBA"), veil)
 
 
 def fit_height(image: Image.Image, height: int) -> Image.Image:

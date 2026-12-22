@@ -34,6 +34,7 @@ from tests.memory import (
     MemoryAdResults,
     MemoryAdVideos,
     MemoryImageCache,
+    MemoryItems,
     MemoryJobs,
     MemoryProducts,
     MemoryProviderUsage,
@@ -73,6 +74,7 @@ class AdsWorld:
         self.proofs, self.jobs, self.storage = MemoryAdProofs(), MemoryJobs(), MemoryStorage()
         self.results = MemoryAdResults()
         self.videos = MemoryAdVideos()
+        self.items = MemoryItems()
         renderer = AdRenderer(SETTINGS.ad_templates_dir, SETTINGS.templates_dir)
         strategy = AdStrategyService(content)
         self.drive = drive or FakeTarget(connected=False)
@@ -93,6 +95,7 @@ class AdsWorld:
             ad_images=self.images,
             ad_results=self.results,
             ad_videos=self.videos,
+            items=self.items,
             drive=self.drive,
             meta=meta,
             ads=lambda: AdDeps(

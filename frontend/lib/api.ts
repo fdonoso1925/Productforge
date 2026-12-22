@@ -272,6 +272,18 @@ export const api = {
   /** Paquete de imágenes para crear por tu cuenta (Pixabay + prompt de calidad). Sin IA. */
   adsImagePrompts: (batchId: string) => call<ImagePack>(`/ads/batches/${batchId}/image-prompts`),
   /** Imagen propia (subida con uploadCoverImage) de fondo en todos los formatos; null = foto automática. */
+  /** Carga masiva: cada imagen propia (ya subida) va al formato indicado; recompone en un job. */
+  /** `mode`: "replace" cambia el fondo de esos anuncios; "new" crea anuncios nuevos (mismo
+   * texto, tu imagen) y deja los originales como están. */
+  adsSetImages: (
+    batchId: string,
+    items: { creative_id: string; image_id: string }[],
+    mode: "replace" | "new" = "replace",
+  ) =>
+    call<{ job_id: string }>(`/ads/batches/${batchId}/images`, {
+      method: "PUT",
+      body: JSON.stringify({ items, mode }),
+    }),
   adsSetImage: (creativeId: string, imageId: string | null) =>
     call<CreativeRow>(`/ads/creatives/${creativeId}/image`, {
       method: "PUT",
@@ -442,6 +454,16 @@ export const api = {
   adsAddProof: (body: { kind: Proof["kind"]; text: string; author?: string | null; product_id?: string | null }) =>
     call<Proof>("/ads/proofs", { method: "POST", body: JSON.stringify(body) }),
   adsDeleteProof: (proofId: string) => call<void>(`/ads/proofs/${proofId}`, { method: "DELETE" }),
+  /** Datos reales del paquete que aún no aprobaste ni descartaste (sin IA). */
+  adsProofSuggestions: (productId: string) =>
+    call<{ key: string; kind: Proof["kind"]; text: string }[]>(
+      `/ads/proofs/suggestions?product_id=${encodeURIComponent(productId)}`,
+    ),
+  adsDismissProofSuggestion: (productId: string, text: string) =>
+    call<void>("/ads/proofs/suggestions/dismiss", {
+      method: "POST",
+      body: JSON.stringify({ product_id: productId, text }),
+    }),
   downloadUrl: (fileId: string) => call<{ url: string }>(`/files/${fileId}/download`),
   templates: async (): Promise<TemplateInfo[]> => {
     const response = await fetch(`${env.apiUrl}/templates`);

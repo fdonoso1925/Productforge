@@ -195,6 +195,7 @@ async def compose_post(
             pages=cover.pages if cover else None,
             sheets=cover.sheets if cover else None,
             photo=picture,
+            brand=brand,
         )
     video, thumb = f"{folder}/reel.mp4", f"{folder}/cover.jpg"
     await deps.storage.upload(video, result.mp4, MP4)
