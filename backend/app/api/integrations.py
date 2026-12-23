@@ -23,7 +23,7 @@ from app.security import work_rate_limit
 
 router = APIRouter(prefix="/integrations")
 User = Annotated[CurrentUser, Depends(get_current_user)]
-Provider = Literal["meta", "hotmart"]
+Provider = Literal["meta", "meta_es", "hotmart"]
 
 Secret = Annotated[str, Field(default="", max_length=1000)]
 
@@ -54,7 +54,8 @@ class StatusOut(BaseModel):
 
 
 class AllOut(BaseModel):
-    meta: StatusOut
+    meta: StatusOut  # anuncios y redes en portugués
+    meta_es: StatusOut  # en español
     hotmart: StatusOut
 
 
@@ -74,6 +75,7 @@ async def integrations(user: User, services: ServicesDep) -> AllOut:
     s = store(services)
     return AllOut(
         meta=StatusOut(**await s.status(user.id, "meta")),
+        meta_es=StatusOut(**await s.status(user.id, "meta_es")),
         hotmart=StatusOut(**await s.status(user.id, "hotmart")),
     )
 
@@ -99,6 +101,11 @@ async def save_meta(body: MetaIn, user: User, services: ServicesDep) -> StatusOu
     return await save("meta", body, user, services)
 
 
+@router.put("/meta_es", dependencies=[Depends(work_rate_limit)])
+async def save_meta_es(body: MetaIn, user: User, services: ServicesDep) -> StatusOut:
+    return await save("meta_es", body, user, services)
+
+
 @router.put("/hotmart", dependencies=[Depends(work_rate_limit)])
 async def save_hotmart(body: HotmartIn, user: User, services: ServicesDep) -> StatusOut:
     return await save("hotmart", body, user, services)
@@ -113,8 +120,9 @@ async def disconnect(provider: Provider, user: User, services: ServicesDep) -> N
 @router.post("/{provider}/test", dependencies=[Depends(work_rate_limit)])
 async def test_connection(provider: Provider, user: User, services: ServicesDep) -> TestOut:
     """Prueba de verdad las credenciales contra Meta u Hotmart (solo lectura)."""
-    if provider == "meta":
-        meta = await resolve_meta(services, user.id)
+    if provider != "hotmart":
+        market = "es-LATAM" if provider == "meta_es" else "pt-BR"
+        meta = await resolve_meta(services, user.id, market)
         if meta is None or not meta.configured():
             return TestOut(ok=False, detail="faltan datos")
         try:

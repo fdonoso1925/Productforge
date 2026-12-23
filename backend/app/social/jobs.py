@@ -45,8 +45,9 @@ class SocialDeps:
     products: Any
     images: Any = None
     ads: Any = None  # AdDeps: la portada real del producto (la misma de los anuncios)
-    # Devuelve el publicador del usuario (con su token de Ajustes) o None si Meta no está listo.
-    publisher: Callable[[UUID], Awaitable[SocialPublisher | None]] | None = None
+    # El publicador del usuario para ese idioma (página e Instagram de Ajustes) o None si la
+    # conexión de Meta de ese idioma no está lista.
+    publisher: Callable[[UUID, str], Awaitable[SocialPublisher | None]] | None = None
     video_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -173,10 +174,10 @@ async def run_social_publish(job: dict, deps: SocialDeps) -> None:
     wanted = [n for n in NETWORKS if (post.get("targets") or {}).get(n)]
     pending = [n for n in wanted if not (published.get(n) or {}).get("id")]
     await deps.posts.update(post["id"], status="publishing", error=None)
-    publisher = await deps.publisher(user_id) if deps.publisher else None
+    publisher = await deps.publisher(user_id, social_set["market"]) if deps.publisher else None
     if publisher is None:
         await deps.posts.update(
-            post["id"], status="error", error="Meta no está configurado en Ajustes."
+            post["id"], status="error", error="Falta conectar Meta de este idioma en Ajustes."
         )
         return
     for network in pending:

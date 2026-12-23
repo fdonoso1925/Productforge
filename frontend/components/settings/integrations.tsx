@@ -7,9 +7,9 @@ import { api } from "@/lib/api";
 import type { IntegrationProvider, IntegrationStatus, Integrations } from "@/lib/types";
 import { IntegrationCard } from "./integration-card";
 
-const PROVIDERS: IntegrationProvider[] = ["meta", "hotmart"];
+const PROVIDERS: IntegrationProvider[] = ["meta", "meta_es", "hotmart"];
 
-/** Meta Ads y Hotmart: qué está conectado y los formularios para conectar lo que falta. */
+/** Meta Ads (una cuenta por idioma) y Hotmart: qué está conectado y los formularios para conectar lo que falta. */
 export function IntegrationsSection() {
   const t = useTranslations("settings.integrations");
   const [data, setData] = useState<Integrations | null>(null);

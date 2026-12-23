@@ -27,6 +27,7 @@ import {
   scheduleError,
   type SocialPostRow,
 } from "@/lib/social";
+import type { Market } from "@/lib/types";
 import { PostPreview } from "./post-preview";
 import { PublishProgressPanel, PublishSummary } from "./publish-progress";
 
@@ -117,11 +118,13 @@ function Preview({ post }: { post: SocialPostRow }) {
 
 /** Una publicación: vista previa, texto editable, semáforo y el OK para publicar (ahora o programada). */
 export function PostCard({
+  market,
   post,
   linkUrl,
   progress,
   onChange,
 }: {
+  market: Market;
   post: SocialPostRow;
   linkUrl: string | null;
   progress: PublishProgress | null;
@@ -204,7 +207,7 @@ export function PostCard({
           {post.status === "published" || post.status === "partial" ? tc("previewPublished") : tc("previewWillLook")}
         </Button>
       )}
-      <PostPreview post={post} linkUrl={linkUrl} open={previewOpen} onOpenChange={setPreviewOpen} />
+      <PostPreview market={market} post={post} linkUrl={linkUrl} open={previewOpen} onOpenChange={setPreviewOpen} />
 
       {post.status === "scheduled" && post.scheduled_at && (
         <p className="flex items-center gap-2 text-sm">

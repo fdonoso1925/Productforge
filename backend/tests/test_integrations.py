@@ -12,14 +12,16 @@ from app.integrations.credentials import (
     CredentialStore,
     CredentialsUnavailable,
     InvalidCredentials,
+    meta_pixel,
     resolve_hotmart,
     resolve_meta,
 )
 from app.storage.crypto import TokenCipher
-from tests.test_api_ads import AdsWorld
+from tests.test_api_ads import AdsWorld, planned_world
 from tests.test_pipeline import USER
 
 TOKEN = "EAAB-fake-token-1234567890"
+PT, ES = "pt-BR", "es-LATAM"
 HOTMART_SECRET = "hotmart-secret-abcdef-9999"
 META = {"access_token": TOKEN, "ad_account_id": "act_123456", "page_id": "99887766"}
 HOTMART = {"client_id": "client-id-1", "client_secret": HOTMART_SECRET}
@@ -126,7 +128,12 @@ def test_the_environment_still_works_and_saved_values_win_field_by_field() -> No
 
 
 @pytest.mark.parametrize(
-    "provider,values,resolve", [("meta", META, resolve_meta), ("hotmart", HOTMART, resolve_hotmart)]
+    "provider,values,resolve",
+    [
+        ("meta", META, lambda d, u: resolve_meta(d, u, PT)),
+        ("meta_es", META, lambda d, u: resolve_meta(d, u, ES)),
+        ("hotmart", HOTMART, resolve_hotmart),
+    ],
 )
 @pytest.mark.parametrize("missing", [True, False])
 def test_unreadable_credentials_never_use_env(provider, values, resolve, missing):
@@ -150,7 +157,7 @@ def test_corrupted_connection_is_reported_without_disclosing_secrets():
     w.repo.rows[(str(USER), "meta")] = b"invalid-ciphertext"
     response = w.client.post("/integrations/meta/test")
     assert response.status_code == 503
-    assert "meta" in response.text and TOKEN not in response.text
+    assert "Meta (portugués)" in response.text and TOKEN not in response.text
     assert "invalid-ciphertext" not in response.text
     assert w.client.post("/integrations/hotmart/test").status_code == 200
 
@@ -159,17 +166,50 @@ def test_clients_use_saved_credentials_and_fall_back_to_the_environment() -> Non
     store, _ = make_store()
     env_meta = object()
     deps = SimpleNamespace(credentials=store, meta=env_meta, hotmart=None)
-    assert run(resolve_meta(deps, USER)) is env_meta  # nada guardado → entorno
+    assert run(resolve_meta(deps, USER, PT)) is env_meta  # nada guardado → entorno
     run(store.save(USER, "meta", META))
-    saved = run(resolve_meta(deps, USER))
+    saved = run(resolve_meta(deps, USER, PT))
     assert saved is not env_meta and saved.configured()
-    assert run(resolve_meta(deps, USER)) is saved  # mismo cliente mientras no cambie
+    assert run(resolve_meta(deps, USER, PT)) is saved  # mismo cliente mientras no cambie
     other_user = uuid4()
-    assert run(resolve_meta(deps, other_user)) is env_meta  # cada usuario ve lo suyo
+    assert run(resolve_meta(deps, other_user, PT)) is env_meta  # cada usuario ve lo suyo
     run(store.save(USER, "hotmart", HOTMART))
     assert run(resolve_hotmart(deps, USER)).configured()
     run(store.delete(USER, "meta"))
-    assert run(resolve_meta(deps, USER)) is env_meta
+    assert run(resolve_meta(deps, USER, PT)) is env_meta
+
+
+META_ES = {
+    "access_token": "EAAB-token-espanol-55",
+    "ad_account_id": "act_555555",
+    "page_id": "555111",
+}
+
+
+def test_each_language_has_its_own_meta_account_and_never_borrows_the_other() -> None:
+    env = Settings(
+        meta_access_token="ENVTOKEN-1234567",
+        meta_ad_account_id="777777",
+        meta_page_id="888888",
+        meta_pixel_id="999999",
+    )
+    store, _ = make_store(env)
+    deps = SimpleNamespace(credentials=store, meta=object(), hotmart=None)
+    run(store.save(USER, "meta", {**META, "pixel_id": "111111"}))
+    # Español sin conectar: ni lo guardado en portugués ni el entorno.
+    assert run(resolve_meta(deps, USER, ES)) is None
+    assert run(meta_pixel(deps, USER, ES)) == ""
+    status = run(store.status(USER, "meta_es"))
+    assert not status["connected"] and not any(f["set"] for f in status["fields"])
+
+    run(store.save(USER, "meta_es", META_ES))
+    pt, es = run(resolve_meta(deps, USER, PT)), run(resolve_meta(deps, USER, ES))
+    assert pt is not es and "123456" in str(vars(pt)) and "act_555555" in str(vars(es))
+    assert run(meta_pixel(deps, USER, PT)) == "111111" and run(meta_pixel(deps, USER, ES)) == ""
+
+    run(store.delete(USER, "meta_es"))
+    assert run(resolve_meta(deps, USER, ES)) is None
+    assert run(resolve_meta(deps, USER, PT)).configured()
 
 
 # ───────────────────────────── API ─────────────────────────────
@@ -272,7 +312,7 @@ def test_without_the_migration_settings_still_load_and_saving_says_why() -> None
     )
     status = run(store.status(USER, "meta"))
     assert status["connected"] is False and status["has_saved"] is False
-    assert run(store.meta_client(USER)) is None
+    assert run(store.meta_client(USER, PT)) is None
     try:
         run(store.save(USER, "meta", META))
     except MigrationMissing:
@@ -280,3 +320,26 @@ def test_without_the_migration_settings_still_load_and_saving_says_why() -> None
     else:
         raise AssertionError
     run(store.delete(USER, "meta"))  # no revienta
+
+
+def test_a_spanish_batch_needs_the_spanish_connection() -> None:
+    w = world()
+    assert w.client.put("/integrations/meta", json=META).json()["connected"]
+    assert w.client.get("/ads/meta/status?market=es-LATAM").json()["configured"] is False
+    social = w.client.get("/social/status?market=es-LATAM").json()
+    assert social["configured"] is False and "español" in social["problem"]
+    assert w.client.get("/ads/meta/campaigns?market=es-LATAM").status_code == 503
+    planned, batch_id = planned_world()  # un lote en español
+    planned.services.credentials = w.store
+    planned.services.meta = object()  # el del entorno (portugués): tampoco se usa
+    body = {"link_url": "https://x.com/p", "daily_budget": 5, "countries": ["MX"]}
+    refused = planned.client.post(f"/ads/batches/{batch_id}/meta", json=body)
+    assert refused.status_code == 503 and "español" in refused.text
+
+    saved = w.client.put("/integrations/meta_es", json=META_ES).json()
+    assert saved["provider"] == "meta_es" and saved["connected"]
+    both = w.client.get("/integrations").json()
+    assert both["meta"]["connected"] and both["meta_es"]["connected"]
+    assert w.client.delete("/integrations/meta_es").status_code == 204
+    after = w.client.get("/integrations").json()
+    assert after["meta"]["connected"] and not after["meta_es"]["connected"]

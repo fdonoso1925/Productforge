@@ -90,7 +90,7 @@ export function MetaPanel({
   useEffect(() => {
     let alive = true;
     void api
-      .adsMetaStatus()
+      .adsMetaStatus(market)
       .then((s) => {
         if (!alive) return;
         setAccount(s);

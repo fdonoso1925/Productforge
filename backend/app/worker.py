@@ -235,7 +235,7 @@ async def enqueue_meta_syncs(services: Services) -> int:
     count = 0
     for batch in await services.ad_batches.list_published():
         try:
-            meta = await resolve_meta(services, UUID(batch["user_id"]))
+            meta = await resolve_meta(services, UUID(batch["user_id"]), batch["market"])
         except CredentialsUnavailable as exc:
             logger.warning("%s", exc)
             continue

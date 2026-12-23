@@ -21,8 +21,9 @@ from app.ads.meta.jobs import (
 )
 from app.api.ads import JobOut, owned_batch
 from app.auth import CurrentUser, get_current_user
+from app.content.schemas.common import Market
 from app.deps import ServicesDep
-from app.integrations.credentials import meta_pixel, resolve_meta
+from app.integrations.credentials import PROVIDER_NAMES, meta_pixel, meta_provider, resolve_meta
 from app.security import work_rate_limit
 
 router = APIRouter(prefix="/ads")
@@ -73,12 +74,13 @@ class MetaStatusOut(BaseModel):
 
 
 @router.get("/meta/status")
-async def meta_status(user: User, services: ServicesDep) -> MetaStatusOut:
-    meta = await resolve_meta(services, user.id)
-    pixel = await meta_pixel(services, user.id)
+async def meta_status(user: User, services: ServicesDep, market: Market = "pt-BR") -> MetaStatusOut:
+    """La cuenta con la que se publican los anuncios de ese idioma."""
+    meta = await resolve_meta(services, user.id, market)
+    pixel = await meta_pixel(services, user.id, market)
     store = getattr(services, "credentials", None)
     if store is not None:
-        values = await store.effective(user.id, "meta")
+        values = await store.effective(user.id, meta_provider(market))
         missing = [
             f"META_{k.upper()}"
             for k in ("access_token", "ad_account_id", "page_id")
@@ -236,10 +238,11 @@ async def batch_meta(batch_id: UUID, user: User, services: ServicesDep) -> MetaB
     return batch_meta_out(batch.get("meta") or {}, publishing=running)
 
 
-async def require_meta(services, user_id: UUID) -> None:
-    meta = await resolve_meta(services, user_id)
+async def require_meta(services, user_id: UUID, market: str) -> None:
+    meta = await resolve_meta(services, user_id, market)
     if meta is None or not meta.configured():
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Meta no está configurado")
+        name = PROVIDER_NAMES[meta_provider(market)]
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"{name} no está configurado")
 
 
 GONE_STATUSES = {"DELETED", "ARCHIVED"}
@@ -394,8 +397,11 @@ async def batch_to_meta(
 ) -> JobOut:
     """Crea campaña, conjunto y anuncios del lote en Meta, todo en PAUSA. No activa nada."""
     batch = await owned_batch(services, batch_id, user)
-    await require_meta(services, user.id)
-    if body.objective == "sales" and not (await meta_pixel(services, user.id)).strip():
+    await require_meta(services, user.id, batch["market"])
+    if (
+        body.objective == "sales"
+        and not (await meta_pixel(services, user.id, batch["market"])).strip()
+    ):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, {"errors": ["falta META_PIXEL_ID"]}
         )
@@ -423,7 +429,7 @@ async def batch_to_meta(
     # Un solo formato de hora (el mismo que compara `changed_settings` y que guarda la edición).
     payload["start_time"] = body.start_time.isoformat() if body.start_time else None
     if previous.get("campaign_id"):
-        meta = await resolve_meta(services, user.id)
+        meta = await resolve_meta(services, user.id, batch["market"])
         status_ = await campaign_status(meta, campaign_ids(previous))
         if body.new_campaign or status_ == "gone":
             payload["replace_campaign_id"] = previous["campaign_id"]
@@ -487,7 +493,7 @@ async def edit_meta_campaign(
 ) -> MetaBatchOut:
     """Cambia el presupuesto diario total o pone en pausa las campañas ya creadas del lote."""
     batch = await owned_batch(services, batch_id, user)
-    await require_meta(services, user.id)
+    await require_meta(services, user.id, batch["market"])
     state = dict(batch.get("meta") or {})
     ids = campaign_ids(state)
     if not ids:
@@ -507,7 +513,7 @@ async def edit_meta_campaign(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 {"errors": [f"indica un presupuesto para cada una de las {len(created)} campañas"]},
             )
-    meta = await resolve_meta(services, user.id)
+    meta = await resolve_meta(services, user.id, batch["market"])
     try:
         if body.daily_budget is not None:
             currency = state.get("currency") or await meta.currency()
@@ -541,7 +547,7 @@ async def edit_meta_campaign(
 async def batch_meta_sync(batch_id: UUID, user: User, services: ServicesDep) -> JobOut:
     """Trae de Meta el gasto, impresiones, clics y compras de los últimos 30 días."""
     batch = await owned_batch(services, batch_id, user)
-    await require_meta(services, user.id)
+    await require_meta(services, user.id, batch["market"])
     if not (batch.get("meta") or {}).get("campaign_id"):
         raise HTTPException(status.HTTP_409_CONFLICT, "este lote aún no se subió a Meta")
     for kind in ("ad_meta_publish", "ad_meta_sync"):

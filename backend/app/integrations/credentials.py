@@ -4,12 +4,16 @@ Lo guardado manda sobre las variables de entorno, campo por campo (el entorno si
 respaldo: quien ya tenía todo en `.env` no tiene que hacer nada). Los valores nunca vuelven al
 navegador: el estado solo dice si cada campo está puesto, de dónde viene y los últimos 4 caracteres
 de los secretos.
+
+Meta tiene una conexión POR IDIOMA: `meta` (anuncios en portugués, con respaldo en el entorno) y
+`meta_es` (anuncios en español, solo lo guardado en Ajustes). Si falta la de un idioma no se usa la
+del otro: un anuncio nunca sale desde la cuenta equivocada.
 """
 
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -23,7 +27,12 @@ from app.db.supabase import SupabaseRest, eq
 from app.hotmart.client import HotmartClient
 from app.storage.crypto import TokenCipher, from_bytea, to_bytea
 
-PROVIDERS = ("meta", "hotmart")
+PROVIDERS = ("meta", "meta_es", "hotmart")
+PROVIDER_NAMES = {
+    "meta": "Meta (portugués)",
+    "meta_es": "Meta (español)",
+    "hotmart": "Hotmart",
+}
 TOKEN = re.compile(r"^[A-Za-z0-9._~+/=\-:]{8,1000}$")
 DIGITS = re.compile(r"^(act_)?\d{4,30}$")
 
@@ -33,17 +42,20 @@ class Field:
     key: str
     secret: bool  # los secretos solo muestran los últimos 4 caracteres
     required: bool
-    env: str  # nombre de la variable de entorno equivalente
+    env: str  # nombre de la variable de entorno equivalente («» = solo Ajustes)
 
+
+META_FIELDS = (
+    Field("access_token", True, True, "META_ACCESS_TOKEN"),
+    Field("ad_account_id", False, True, "META_AD_ACCOUNT_ID"),
+    Field("page_id", False, True, "META_PAGE_ID"),
+    Field("instagram_user_id", False, False, "META_INSTAGRAM_USER_ID"),
+    Field("pixel_id", False, False, "META_PIXEL_ID"),
+)
 
 FIELDS: dict[str, tuple[Field, ...]] = {
-    "meta": (
-        Field("access_token", True, True, "META_ACCESS_TOKEN"),
-        Field("ad_account_id", False, True, "META_AD_ACCOUNT_ID"),
-        Field("page_id", False, True, "META_PAGE_ID"),
-        Field("instagram_user_id", False, False, "META_INSTAGRAM_USER_ID"),
-        Field("pixel_id", False, False, "META_PIXEL_ID"),
-    ),
+    "meta": META_FIELDS,
+    "meta_es": tuple(replace(f, env="") for f in META_FIELDS),
     "hotmart": (
         Field("client_id", False, True, "HOTMART_CLIENT_ID"),
         Field("client_secret", True, True, "HOTMART_CLIENT_SECRET"),
@@ -52,10 +64,15 @@ FIELDS: dict[str, tuple[Field, ...]] = {
 }
 
 
+def meta_provider(market: str) -> str:
+    """La conexión de Meta de un mercado: español → `meta_es`; portugués → `meta`."""
+    return "meta_es" if market.startswith("es") else "meta"
+
+
 class CredentialsUnavailable(RuntimeError):
     def __init__(self, provider: str):
         super().__init__(
-            f"No se pueden leer las credenciales de {provider}. "
+            f"No se pueden leer las credenciales de {PROVIDER_NAMES.get(provider, provider)}. "
             "Revisa la clave de cifrado antes de continuar. Se conservaron los datos."
         )
 
@@ -156,7 +173,7 @@ class CredentialStore:
 
     def _env(self, provider: str) -> dict[str, str]:
         return {
-            f.key: str(getattr(self._settings, f.env.lower(), "") or "").strip()
+            f.key: str(getattr(self._settings, f.env.lower(), "") or "").strip() if f.env else ""
             for f in FIELDS[provider]
         }
 
@@ -224,15 +241,17 @@ class CredentialStore:
             "missing": [x["key"] for x in fields if x["required"] and not x["set"]],
         }
 
-    async def meta_client(self, user_id: UUID) -> MetaClient | None:
-        """Cliente con lo guardado (y el entorno de respaldo); None si no se guardó nada."""
-        saved = await self.saved(user_id, "meta")
+    async def meta_client(self, user_id: UUID, market: str) -> MetaClient | None:
+        """Cliente del idioma con lo guardado (en portugués, con el entorno de respaldo); None si
+        no se guardó nada."""
+        provider = meta_provider(market)
+        saved = await self.saved(user_id, provider)
         if not saved:
             return None
-        v = {**self._env("meta"), **saved}
+        v = {**self._env(provider), **saved}
         return self._cached(
             user_id,
-            "meta",
+            provider,
             v,
             lambda: MetaClient(
                 access_token=v["access_token"],
@@ -274,13 +293,16 @@ def hint(secret: str) -> str:
     return "••••" + secret[-4:] if len(secret) > 8 else "••••"
 
 
-async def resolve_meta(deps: Any, user_id: UUID) -> MetaClient | None:
-    """Meta del usuario: lo guardado en Ajustes; si no, lo de las variables de entorno."""
+async def resolve_meta(deps: Any, user_id: UUID, market: str) -> MetaClient | None:
+    """Meta del usuario para ese idioma: lo guardado en Ajustes; si no, y solo en portugués, lo de
+    las variables de entorno. Español sin conectar = None, nunca la cuenta en portugués."""
     store = getattr(deps, "credentials", None)
     if store is not None:
-        client = await store.meta_client(user_id)
+        client = await store.meta_client(user_id, market)
         if client is not None:
             return client
+        if meta_provider(market) != "meta":
+            return None
     return getattr(deps, "meta", None)
 
 
@@ -293,8 +315,8 @@ async def resolve_hotmart(deps: Any, user_id: UUID) -> HotmartClient | None:
     return getattr(deps, "hotmart", None)
 
 
-async def meta_pixel(deps: Any, user_id: UUID) -> str:
+async def meta_pixel(deps: Any, user_id: UUID, market: str) -> str:
     store = getattr(deps, "credentials", None)
     if store is not None:
-        return (await store.effective(user_id, "meta")).get("pixel_id", "")
+        return (await store.effective(user_id, meta_provider(market))).get("pixel_id", "")
     return str(getattr(getattr(deps, "settings", None), "meta_pixel_id", "") or "")

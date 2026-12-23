@@ -13,7 +13,7 @@ import { ErrorBox } from "@/components/wizard/step-nav";
 import { ApiError, api } from "@/lib/api";
 import type { IntegrationProvider, IntegrationStatus } from "@/lib/types";
 
-const ICONS = { meta: Megaphone, hotmart: ShoppingBag } as const;
+const ICONS = { meta: Megaphone, meta_es: Megaphone, hotmart: ShoppingBag } as const;
 
 /**
  * Conexión con Meta Ads u Hotmart: se pegan las credenciales y quedan guardadas cifradas en el
@@ -29,7 +29,8 @@ export function IntegrationCard({
   status: IntegrationStatus;
   onChange: (next: IntegrationStatus) => void;
 }) {
-  const t = useTranslations(`settings.integrations.${provider}`);
+  // Las dos cuentas de Meta comparten campos y pasos; solo cambian el título y la descripción.
+  const t = useTranslations(`settings.integrations.${provider === "meta_es" ? "meta" : provider}`);
   const tc = useTranslations("settings.integrations");
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -79,14 +80,14 @@ export function IntegrationCard({
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           <Icon className="size-5" aria-hidden />
-          {t("title")}
+          {tc(`${provider}.title`)}
           {status.connected ? (
             <Badge>{tc("connected")}</Badge>
           ) : (
             <Badge variant="outline">{status.missing.length ? tc("incomplete", { count: status.missing.length }) : tc("notConnected")}</Badge>
           )}
         </CardTitle>
-        <CardDescription>{t("description")}</CardDescription>
+        <CardDescription>{tc(`${provider}.description`)}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         {showForm && (

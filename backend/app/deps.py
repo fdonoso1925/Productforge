@@ -90,8 +90,8 @@ class Services:
     credits: CreditRepo | None = None
 
     def social_deps(self) -> SocialDeps:
-        async def publisher(user_id: UUID) -> SocialPublisher | None:
-            meta = await resolve_meta(self, user_id)
+        async def publisher(user_id: UUID, market: str) -> SocialPublisher | None:
+            meta = await resolve_meta(self, user_id, market)
             return SocialPublisher(meta) if meta is not None and meta.configured() else None
 
         return SocialDeps(
