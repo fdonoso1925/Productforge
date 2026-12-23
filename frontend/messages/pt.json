@@ -657,8 +657,8 @@
       "noKey": "O backend não tem TOKEN_ENCRYPTION_KEY: sem ela não dá para salvar chaves aqui. Adicione-a ao ambiente do backend e reinicie.",
       "securityNote": "Os dados são salvos criptografados no backend e nunca voltam a ser exibidos por completo. Se você já tem variáveis de ambiente, elas continuam valendo; o que salvar aqui tem prioridade.",
       "meta": {
-        "title": "Meta Ads",
-        "description": "Envia seus anúncios para a Meta sempre pausados e traz as métricas. Nada é ativado nem gasta até você ativar no Gerenciador de Anúncios.",
+        "title": "Meta Ads · Português (Brasil)",
+        "description": "A conta usada para subir os anúncios e publicar nas redes dos seus produtos em português. Os anúncios são criados sempre pausados: nada gasta até você ativar no Gerenciador de Anúncios.",
         "steps": [
           "Em developers.facebook.com crie um app do tipo «Empresa» e adicione o produto Marketing API.",
           "No Business Manager crie um usuário do sistema com acesso à sua conta de anúncios e à sua página.",
@@ -686,6 +686,10 @@
           "instagram_user_id": "Para os anúncios também saírem pelo Instagram.",
           "pixel_id": "Necessário só para o objetivo «vendas»."
         }
+      },
+      "meta_es": {
+        "title": "Meta Ads · Espanhol (LATAM)",
+        "description": "A conta usada para subir os anúncios e publicar nas redes dos seus produtos em espanhol. Sem ela conectada, o que estiver em espanhol não pode ser enviado: a conta em português nunca é usada no lugar."
       },
       "hotmart": {
         "title": "Hotmart",
@@ -1069,7 +1073,7 @@
     "meta": {
       "title": "Enviar para o Meta Ads",
       "hint": "Cria a campanha, um conjunto por ângulo e um anúncio por imagem e por vídeo pronto direto na sua conta. Tudo fica pausado: nada é gasto até você ativar no Gerenciador de Anúncios.",
-      "notConfigured": "A Meta não está conectada (falta: {missing}).",
+      "notConfigured": "A conta da Meta deste idioma não está conectada (falta: {missing}).",
       "account": "Conta de anúncios: {name} ({currency})",
       "inactive": "A conta de anúncios não está ativa no Meta.",
       "link": "Link de destino",
@@ -1747,7 +1751,7 @@
     "account": "Conta: {name} ({currency})",
     "fetchedAt": "Lido: {date}",
     "refresh": "Atualizar",
-    "notConnected": "A Meta não está conectada.",
+    "notConnected": "A conta da Meta de {market} não está conectada.",
     "connectLink": "Conectar em Configurações",
     "period": "Período",
     "presets": {
@@ -1805,7 +1809,8 @@
       "OUTCOME_APP_PROMOTION": "Promoção do app"
     },
     "site": "Site",
-    "moreSites": "e {count, plural, one {mais # site} other {mais # sites}}"
+    "moreSites": "e {count, plural, one {mais # site} other {mais # sites}}",
+    "accountOf": "Conta da Meta:"
   },
   "price": {
     "currency": "Moeda",

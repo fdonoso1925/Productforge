@@ -141,12 +141,13 @@ def publishable(creative: dict) -> bool:
 
 async def run_ad_meta_publish(job: dict, deps: Any) -> None:
     user_id = UUID(job["user_id"])
-    meta: MetaClient | None = await resolve_meta(deps, user_id)
+    batch = await deps.batches.get(job["batch_id"], user_id)
+    # La cuenta, la página y el píxel del idioma del lote.
+    meta: MetaClient | None = await resolve_meta(deps, user_id, batch["market"])
     if meta is None or not meta.configured():
         raise MetaError("Meta no está configurado")
     payload = dict(job["payload"])
     replace = payload.pop("replace_campaign_id", None)
-    batch = await deps.batches.get(job["batch_id"], user_id)
     previous = batch.get("meta") or {}
     every = await deps.creatives.list_for_batch(batch["id"])
     video_repo = getattr(deps, "videos", None)
@@ -555,10 +556,10 @@ async def upload_video_ad(
 
 async def run_ad_meta_sync(job: dict, deps: Any) -> None:
     user_id = UUID(job["user_id"])
-    meta: MetaClient | None = await resolve_meta(deps, user_id)
+    batch = await deps.batches.get(job["batch_id"], user_id)
+    meta: MetaClient | None = await resolve_meta(deps, user_id, batch["market"])
     if meta is None or not meta.configured():
         raise MetaError("Meta no está configurado")
-    batch = await deps.batches.get(job["batch_id"], user_id)
     creatives = [
         c
         for c in await deps.creatives.list_for_batch(batch["id"])

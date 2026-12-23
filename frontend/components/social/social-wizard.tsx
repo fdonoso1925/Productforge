@@ -57,6 +57,7 @@ export function SocialWizard({ productId }: { productId?: string }) {
     };
   }, []);
 
+  const market = products?.find((p) => p.id === product)?.market;
   const total = KINDS.reduce((sum, k) => sum + counts[k], 0);
   const problem = countsError(counts);
   const linkOk = !link.trim() || isHttpsUrl(link);
@@ -93,7 +94,7 @@ export function SocialWizard({ productId }: { productId?: string }) {
         </Link>
       </header>
 
-      <SocialStatusCard />
+      {market && <SocialStatusCard key={market} market={market} />}
 
       <section className="flex flex-col gap-3 rounded-xl border p-4">
         <h2 className="font-semibold">{t("productTitle")}</h2>

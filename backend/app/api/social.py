@@ -15,9 +15,10 @@ from app.ads.meta.client import MetaError
 from app.api.ads import brief_from_product
 from app.api.products import owned_product
 from app.auth import CurrentUser, get_current_user
+from app.content.schemas.common import Market
 from app.db.supabase import NotFound
 from app.deps import ServicesDep
-from app.integrations.credentials import resolve_meta
+from app.integrations.credentials import PROVIDER_NAMES, meta_provider, resolve_meta
 from app.security import ai_rate_limit, work_rate_limit
 from app.social import rules
 from app.social.jobs import content_of, model_of
@@ -35,9 +36,9 @@ EDITABLE = {"review", "approved", "scheduled", "error", "partial"}
 APPROVABLE = {"review", "approved", "scheduled", "error", "partial"}
 
 
-async def publisher_for(services, user_id: UUID) -> SocialPublisher | None:
-    """El publicador con las credenciales de Meta del usuario (Ajustes) o None si faltan."""
-    meta = await resolve_meta(services, user_id)
+async def publisher_for(services, user_id: UUID, market: str) -> SocialPublisher | None:
+    """El publicador con la conexión de Meta de ese idioma (Ajustes) o None si falta."""
+    meta = await resolve_meta(services, user_id, market)
     if meta is None or not meta.configured():
         return None
     return SocialPublisher(meta)
@@ -66,11 +67,14 @@ class SocialStatus(BaseModel):
 
 
 @router.get("/status")
-async def social_status(user: User, services: ServicesDep) -> SocialStatus:
+async def social_status(
+    user: User, services: ServicesDep, market: Market = "pt-BR"
+) -> SocialStatus:
     """Prueba de solo lectura: ¿se puede publicar? (página, Instagram vinculado y cupo)."""
-    publisher = await publisher_for(services, user.id)
+    publisher = await publisher_for(services, user.id, market)
     if publisher is None:
-        return SocialStatus(configured=False, problem="Conecta Meta en Ajustes.")
+        name = PROVIDER_NAMES[meta_provider(market)]
+        return SocialStatus(configured=False, problem=f"Conecta {name} en Ajustes.")
     try:
         info = await publisher.check()
     except (MetaError, PublishError) as exc:

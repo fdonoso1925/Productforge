@@ -57,7 +57,10 @@ export function SocialList() {
           {t("list.new")}
         </Link>
       </header>
-      <SocialStatusCard />
+      <div className="flex flex-col gap-2">
+        <SocialStatusCard market="pt-BR" />
+        <SocialStatusCard market="es-LATAM" />
+      </div>
       {error && <ErrorBox message={error} />}
       {!rows && !error && <Loading text={tc("loading")} />}
       {rows && rows.length === 0 && (

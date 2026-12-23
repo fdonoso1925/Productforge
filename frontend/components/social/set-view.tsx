@@ -105,7 +105,7 @@ export function SetView({ setId }: { setId: string }) {
         </div>
       </header>
 
-      <SocialStatusCard />
+      <SocialStatusCard market={set.market} />
 
       {set.status === "planning" && <Loading text={posts.length ? t("view.composing") : t("view.writing")} />}
       {set.status === "error" && <ErrorBox message={t("view.failed", { reason: set.error ?? "" })} />}
@@ -114,7 +114,7 @@ export function SetView({ setId }: { setId: string }) {
       <ul className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {visible.map((post) => (
           <li key={post.id}>
-            <PostCard post={post} linkUrl={set.link_url} progress={progress[post.id] ?? null} onChange={refresh} />
+            <PostCard market={set.market} post={post} linkUrl={set.link_url} progress={progress[post.id] ?? null} onChange={refresh} />
           </li>
         ))}
       </ul>

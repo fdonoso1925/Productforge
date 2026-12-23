@@ -325,7 +325,7 @@ export const api = {
   pagesCreate: (body: PageInput) =>
     call<{ page_id: string; job_id: string }>("/pages", { method: "POST", body: JSON.stringify(body) }),
   // ── Redes sociales ──
-  socialStatus: () => call<SocialStatus>("/social/status"),
+  socialStatus: (market: Market) => call<SocialStatus>(`/social/status?market=${market}`),
   /** Escribe (IA) y compone las publicaciones; quedan en revisión. */
   socialCreate: (body: { product_id: string; image: number; carousel: number; reel: number; link_url?: string }) =>
     call<{ set_id: string; job_id: string }>("/social/sets", { method: "POST", body: JSON.stringify(body) }),
@@ -363,10 +363,10 @@ export const api = {
       body: JSON.stringify(typeof range === "number" ? { days: range } : range),
     }),
   /** Campañas de la cuenta de Meta con métricas del período (`query` = preset o since/until). */
-  metaCampaigns: (query: string, refresh = false) =>
-    call<CampaignList>(`/ads/meta/campaigns?${query}${refresh ? "&refresh=true" : ""}`),
-  metaCampaign: (campaignId: string, query: string, refresh = false) =>
-    call<CampaignDetail>(`/ads/meta/campaigns/${campaignId}?${query}${refresh ? "&refresh=true" : ""}`),
+  metaCampaigns: (market: Market, query: string, refresh = false) =>
+    call<CampaignList>(`/ads/meta/campaigns?market=${market}&${query}${refresh ? "&refresh=true" : ""}`),
+  metaCampaign: (market: Market, campaignId: string, query: string, refresh = false) =>
+    call<CampaignDetail>(`/ads/meta/campaigns/${campaignId}?market=${market}&${query}${refresh ? "&refresh=true" : ""}`),
   /** Mockups de la portada (libro, tablet, celular, pack): URLs firmadas de PNG transparentes. */
   productCardImages: (ids: string[]) =>
     call<{ urls: Record<string, string> }>(`/products/card-images?ids=${encodeURIComponent(ids.join(","))}`),
@@ -401,7 +401,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ product_id: productId }),
     }),
-  adsMetaStatus: () => call<MetaStatus>("/ads/meta/status"),
+  adsMetaStatus: (market: string) => call<MetaStatus>(`/ads/meta/status?market=${encodeURIComponent(market)}`),
   adsMeta: (batchId: string) => call<MetaBatch>(`/ads/batches/${batchId}/meta`),
   adsMetaPublish: (batchId: string, body: MetaPublishInput) =>
     call<{ job_id: string }>(`/ads/batches/${batchId}/meta`, { method: "POST", body: JSON.stringify(body) }),

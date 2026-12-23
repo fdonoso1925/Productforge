@@ -162,7 +162,8 @@ export type FileRow = {
 export type DriveStatus = { configured: boolean; connected: boolean; account: string | null };
 
 /** Meta Ads y Hotmart: credenciales guardadas en Ajustes (nunca llegan los valores, solo el estado). */
-export type IntegrationProvider = "meta" | "hotmart";
+/** `meta` = anuncios y redes en portugués; `meta_es` = en español (otra cuenta). */
+export type IntegrationProvider = "meta" | "meta_es" | "hotmart";
 export type IntegrationField = {
   key: string;
   secret: boolean;

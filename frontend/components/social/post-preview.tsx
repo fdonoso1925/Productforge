@@ -6,12 +6,12 @@ import { useTranslations } from "next-intl";
 import { Fragment, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { captionsFor, type MediaUrls, NETWORKS, type Network, type SocialPostRow, type SocialStatus } from "@/lib/social";
+import type { Market } from "@/lib/types";
 
-// Nombre de la página y de la cuenta de Instagram: se piden una vez por visita.
-let accountCache: Promise<SocialStatus | null> | null = null;
-function accounts(): Promise<SocialStatus | null> {
-  accountCache ??= api.socialStatus().catch(() => null);
-  return accountCache;
+// Nombre de la página y de la cuenta de Instagram: se piden una vez por visita e idioma.
+const accountCache: Partial<Record<Market, Promise<SocialStatus | null>>> = {};
+function accounts(market: Market): Promise<SocialStatus | null> {
+  return (accountCache[market] ??= api.socialStatus(market).catch(() => null));
 }
 
 /** Texto con los #hashtags y los enlaces resaltados, como se ven en la red. */
@@ -209,11 +209,13 @@ function FacebookMock({ post, media, name, caption }: { post: SocialPostRow; med
 /** Vista previa a tamaño de teléfono, como se verá (o se ve) en Instagram y en Facebook, con el
  *  texto final de cada red (hashtags; en Facebook, el enlace de compra en las de venta). */
 export function PostPreview({
+  market,
   post,
   linkUrl,
   open,
   onOpenChange,
 }: {
+  market: Market;
   post: SocialPostRow;
   linkUrl: string | null;
   open: boolean;
@@ -234,11 +236,11 @@ export function PostPreview({
       .socialUrls(post.id)
       .then((m) => alive && setMedia(m))
       .catch(() => alive && setFailed(true));
-    void accounts().then((s) => alive && setStatus(s));
+    void accounts(market).then((s) => alive && setStatus(s));
     return () => {
       alive = false;
     };
-  }, [open, post.id]);
+  }, [open, post.id, market]);
 
   const captions = captionsFor(post, linkUrl);
   const name = network === "instagram" ? (status?.instagram ?? t("yourAccount")) : (status?.page ?? t("yourPage"));

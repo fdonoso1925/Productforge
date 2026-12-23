@@ -17,6 +17,7 @@ from app.ads.meta import reports
 from app.ads.meta.client import MetaError
 from app.ads.meta.jobs import campaign_ids
 from app.auth import CurrentUser, get_current_user
+from app.content.schemas.common import Market
 from app.deps import ServicesDep
 from app.integrations.credentials import resolve_meta
 from app.security import work_rate_limit
@@ -41,8 +42,8 @@ def _remember(user_id: str, key: str, value: dict) -> dict:
     return value
 
 
-async def _client(services, user: CurrentUser):
-    meta = await resolve_meta(services, user.id)
+async def _client(services, user: CurrentUser, market: str):
+    meta = await resolve_meta(services, user.id, market)
     if meta is None or not meta.configured():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Meta no está conectado")
     return meta
@@ -77,13 +78,14 @@ async def list_campaigns(
     since: date | None = None,
     until: date | None = None,
     refresh: bool = False,
+    market: Market = "pt-BR",
 ) -> dict[str, Any]:
-    """Todas las campañas de la cuenta con sus métricas del período y los totales."""
+    """Todas las campañas de la cuenta de ese idioma con sus métricas del período y los totales."""
     period = _period(preset, since, until)
-    key = f"list:{period}"
+    key = f"list:{market}:{period}"
     if not refresh and (hit := _cached(str(user.id), key)):
         return hit
-    meta = await _client(services, user)
+    meta = await _client(services, user, market)
     try:
         account = await meta.account_info()
         campaigns = await meta.campaigns()
@@ -115,14 +117,15 @@ async def campaign_detail(
     since: date | None = None,
     until: date | None = None,
     refresh: bool = False,
+    market: Market = "pt-BR",
 ) -> dict[str, Any]:
     """Una campaña: su serie diaria y sus anuncios con métricas. El filtro va dentro de la
     cuenta del usuario, así que una campaña ajena simplemente no devuelve nada."""
     period = _period(preset, since, until)
-    key = f"detail:{campaign_id}:{period}"
+    key = f"detail:{market}:{campaign_id}:{period}"
     if not refresh and (hit := _cached(str(user.id), key)):
         return hit
-    meta = await _client(services, user)
+    meta = await _client(services, user, market)
     try:
         daily = await meta.report(
             level="campaign", period=period, daily=True, campaign_id=campaign_id

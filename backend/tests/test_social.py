@@ -280,6 +280,7 @@ class SocialWorld:
         self.jobs, self.storage = MemoryJobs(), MemoryStorage()
         self.sets, self.posts = MemorySocialSets(), MemorySocialPosts()
         self.publisher = publisher or FakePublisher()
+        self.publisher_markets: list[str] = []
         renderer = AdRenderer(SETTINGS.ad_templates_dir, SETTINGS.templates_dir)
         images = ImageRouter([], MemoryImageCache(), MemoryProviderUsage(), self.storage)
         ads = AdDeps(
@@ -294,7 +295,8 @@ class SocialWorld:
             products=self.products,
         )
 
-        async def publisher_for(_user):
+        async def publisher_for(_user, market):
+            self.publisher_markets.append(market)
             return self.publisher
 
         deps = SocialDeps(
@@ -376,6 +378,7 @@ def test_nothing_is_published_without_approval_and_approval_publishes(world) -> 
     world.run_worker()
     assert post["status"] == "published"
     assert [n for n, _ in world.publisher.calls] == ["instagram"]  # solo la red elegida
+    assert world.publisher_markets == ["es-LATAM"]  # la conexión del idioma del conjunto
     media = world.publisher.calls[0][1]
     assert media.images[0].startswith("https://storage.test/")
     assert post["published"]["instagram"]["permalink"] == "https://instagram.test/p/1"

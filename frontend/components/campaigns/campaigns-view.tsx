@@ -25,7 +25,9 @@ import {
   periodQuery,
   statusTone,
 } from "@/lib/campaigns";
+import type { Market } from "@/lib/types";
 
+const MARKETS: Market[] = ["pt-BR", "es-LATAM"];
 const SELECT = "h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm font-semibold";
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -33,6 +35,9 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString
 export function CampaignsView() {
   const t = useTranslations("campaigns");
   const tc = useTranslations("common");
+  const tm = useTranslations("markets");
+  // Cada idioma tiene su propia cuenta publicitaria.
+  const [market, setMarket] = useState<Market>("pt-BR");
   const [preset, setPreset] = useState<CampaignPreset>("last_30d");
   const [from, setFrom] = useState(() => daysAgo(29));
   const [to, setTo] = useState(() => daysAgo(0));
@@ -46,7 +51,7 @@ export function CampaignsView() {
   const fetchList = useCallback(
     async (q: string, refresh: boolean) => {
       try {
-        setData(await api.metaCampaigns(q, refresh));
+        setData(await api.metaCampaigns(market, q, refresh));
         setNotConnected(false);
         setError(null);
       } catch (e) {
@@ -56,14 +61,14 @@ export function CampaignsView() {
         setLoading(false);
       }
     },
-    [],
+    [market],
   );
 
   // Cada período nuevo se lee al cambiar `query` (el «cargando» lo encienden los botones).
   useEffect(() => {
     let alive = true;
     api
-      .metaCampaigns(query, false)
+      .metaCampaigns(market, query, false)
       .then((list) => {
         if (!alive) return;
         setData(list);
@@ -79,11 +84,21 @@ export function CampaignsView() {
     return () => {
       alive = false;
     };
-  }, [query]);
+  }, [market, query]);
 
   const load = (refresh: boolean) => {
     setLoading(true);
     void fetchList(query, refresh);
+  };
+
+  const changeMarket = (next: Market) => {
+    if (next === market) return;
+    setLoading(true);
+    setOpenId(null);
+    setData(null); // otra cuenta, otra moneda: nada de lo anterior sirve
+    setError(null);
+    setNotConnected(false);
+    setMarket(next);
   };
 
   const changeQuery = (next: string) => {
@@ -126,9 +141,26 @@ export function CampaignsView() {
         )}
       </header>
 
+      <div role="group" aria-label={t("accountOf")} className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted-foreground">{t("accountOf")}</span>
+        {MARKETS.map((m) => (
+          <Button
+            key={m}
+            type="button"
+            size="sm"
+            variant={m === market ? "default" : "outline"}
+            aria-pressed={m === market}
+            onClick={() => changeMarket(m)}
+            disabled={loading}
+          >
+            {tm(m)}
+          </Button>
+        ))}
+      </div>
+
       {notConnected && (
         <p className="rounded-lg border p-4 text-sm text-muted-foreground">
-          {t("notConnected")}{" "}
+          {t("notConnected", { market: tm(market) })}{" "}
           <Link href="/settings" className="text-brand underline underline-offset-2">
             {t("connectLink")}
           </Link>
@@ -225,7 +257,7 @@ export function CampaignsView() {
                       {openId === c.id && (
                         <tr className="border-t bg-white/[0.03]">
                           <td colSpan={11} className="p-3">
-                            <CampaignPanel campaign={c} accountId={data.account.id} query={query} money={money} />
+                            <CampaignPanel market={market} campaign={c} accountId={data.account.id} query={query} money={money} />
                           </td>
                         </tr>
                       )}
@@ -299,11 +331,13 @@ function CampaignRow({
 
 /** Detalle de una campaña: gasto y clics por día, y sus anuncios. */
 function CampaignPanel({
+  market,
   campaign,
   accountId,
   query,
   money,
 }: {
+  market: Market;
   campaign: Campaign;
   accountId: string;
   query: string;
@@ -317,13 +351,13 @@ function CampaignPanel({
   useEffect(() => {
     let alive = true;
     api
-      .metaCampaign(campaign.id, query)
+      .metaCampaign(market, campaign.id, query)
       .then((d) => alive && setDetail(d))
       .catch((e: unknown) => alive && setError(e instanceof ApiError ? e.message : String(e)));
     return () => {
       alive = false;
     };
-  }, [campaign.id, query]);
+  }, [market, campaign.id, query]);
 
   const m = campaign.metrics;
   return (
