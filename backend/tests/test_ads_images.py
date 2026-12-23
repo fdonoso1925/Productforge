@@ -11,8 +11,9 @@ from uuid import uuid4
 import httpx
 import pypdfium2 as pdfium
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
+from app.ads import jobs as ad_jobs
 from app.ads import rules
 from app.ads.images.base import (
     ImageRequest,
@@ -1197,8 +1198,37 @@ def test_bulk_upload_can_create_new_ads_and_leave_the_originals_alone() -> None:
     got = {c["ratio"]: c for c in new}
     assert got["4x5"]["base_image_path"].endswith(f"{ids[0]}.jpg")
     assert got["9x16"]["base_image_path"].endswith(f"{ids[1]}.jpg")
-    assert all(c["image_provider"] == "own" and c["status"] == "rendered" for c in new)
+    assert all(c["image_provider"] == "own_ad" and c["status"] == "rendered" for c in new)
     assert all(c["copy"] == by_ratio[c["ratio"]]["copy"] for c in new)  # mismo texto
+    # El archivo del anuncio ES la imagen subida, tal cual: mismo tamaño y mismo color, sin
+    # plantilla, texto ni marca encima (la de prueba es lisa: 1200x1500 de un solo color).
+    for c, color in ((got["4x5"], (200, 40, 40)), (got["9x16"], (40, 40, 200))):
+        with Image.open(io.BytesIO(w.storage.objects[c["storage_path"]])) as im:
+            assert im.size == Image.open(io.BytesIO(jpeg_upload(color=color))).size
+            r, g, b = im.convert("RGB").resize((1, 1)).getpixel((0, 0))
+            assert max(abs(r - color[0]), abs(g - color[1]), abs(b - color[2])) < 8
+    # Con marca en Ajustes, va encima (como en todos los anuncios); la imagen sigue tal cual.
+    from app.brand import Brand
+
+    async def with_brand(storage, user_id):
+        return Brand(name="Mi Marca")
+
+    plain = w.storage.objects[got["4x5"]["storage_path"]]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ad_jobs, "load_brand", with_brand)
+        assert w.client.post(f"/ads/creatives/{got['4x5']['id']}/render").status_code == 200
+    marked = w.storage.objects[got["4x5"]["storage_path"]]
+    with Image.open(io.BytesIO(plain)) as a, Image.open(io.BytesIO(marked)) as b:
+        assert a.size == b.size  # mismo tamaño
+        diff = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox()
+    assert diff is not None  # la marca está
+    x0, y0, x1, y1 = diff
+    assert (x1 - x0) * (y1 - y0) < a.width * a.height * 0.1  # solo en una esquina
+    # Recomponer el lote no la cambia.
+    w.client.post(f"/ads/batches/{batch_id}/render", json={"force": True})
+    w.run_worker()
+    again = {c["id"]: c for c in w.client.get(f"/ads/batches/{batch_id}").json()["creatives"]}
+    assert all(again[c["id"]]["image_provider"] == "own_ad" for c in new)
     assert all(c["parent_creative_id"] == by_ratio[c["ratio"]]["id"] for c in new)
     assert len({c["filename"] for c in rows}) == len(rows)  # nombres únicos
     assert len(w.llm.calls) == calls  # sin IA

@@ -147,10 +147,11 @@ class BulkImagesIn(BaseModel):
 def own_image_copies(
     sources: list[tuple[dict, str]], taken: set[str], *, product_name: str, market: str
 ) -> list[dict]:
-    """Anuncios nuevos a partir de imágenes propias: mismo texto, ángulo y plantilla que el de
-    origen, con la imagen de fondo. Los formatos de un mismo anuncio de origen quedan juntos en
-    un borrador nuevo (comparten `group_id`); si llega otra imagen para un formato que ese
-    borrador ya tiene, abre otro."""
+    """Anuncios nuevos a partir de imágenes propias: la imagen ES el anuncio, tal cual se
+    subió (sin plantilla ni texto encima); del de origen se copian ángulo, avatar y el texto
+    para Ads Manager. Los formatos de un mismo anuncio de origen quedan juntos en un borrador
+    nuevo (comparten `group_id`); otra imagen para un formato que ese borrador ya tiene abre
+    otro."""
     groups: dict[str, list[tuple[str, set[str]]]] = {}
     rows = []
     for source, path in sources:
@@ -185,7 +186,7 @@ def own_image_copies(
                 "version": version,
                 "filename": filename,
                 "parent_creative_id": source["id"],
-                "image_provider": ad_jobs.OWN,
+                "image_provider": ad_jobs.OWN_AD,  # la imagen ES el anuncio, tal cual
                 "base_image_path": path,
                 "image_cost_usd": 0,
             }

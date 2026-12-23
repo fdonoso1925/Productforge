@@ -22,7 +22,7 @@ def service(llm: FakeLLM, usage: FakeUsage | None = None) -> ContentService:
         llm=llm,
         prompts=PromptLibrary(Settings(_env_file=None).prompts_dir),
         usage=usage or FakeUsage(),
-        config=EngineConfig(model_outline="claude-opus-5-5", model_content="claude-opus-5-5"),
+        config=EngineConfig(model_outline="claude-opus-5-6", model_content="claude-opus-5-6"),
     )
 
 
@@ -201,14 +201,14 @@ def test_bumps_and_bonuses_use_the_secondary_model() -> None:
     outline = make_outline()
     llm = FakeLLM([SAMPLES[outline.main.format], SAMPLES[outline.order_bumps[0].format]])
     svc = service(llm)
-    svc.config = replace(svc.config, model_secondary="claude-sonnet-5-5")
+    svc.config = replace(svc.config, model_secondary="claude-sonnet-5-6")
     for item in (outline.main, outline.order_bumps[0]):
         run(
             svc.generate_item(
                 user_id=USER, product_id=PRODUCT, request=make_request(), outline=outline, item=item
             )
         )
-    assert [c.model for c in llm.calls] == ["claude-opus-5-5", "claude-sonnet-5-5"]
+    assert [c.model for c in llm.calls] == ["claude-opus-5-6", "claude-sonnet-5-6"]
 
 
 def test_without_a_secondary_model_everything_uses_the_content_model() -> None:

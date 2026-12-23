@@ -15,7 +15,7 @@ from app.content.claude_client import StructuredLLM
 
 logger = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-6"
 SYSTEM = (
     "You pick stock photos for a digital product. You get the exact scene wanted and a numbered "
     "list of candidate photos, each described only by its search tags. Choose the candidate whose "
@@ -49,7 +49,7 @@ class LLMPhotoCurator:
         user = f"Scene wanted: {scene}\nWhere it is used: {context}\n\nCandidates:\n{listing}"
         try:
             pick, _ = await self._llm.structured(
-                system=SYSTEM, user=user, schema=Pick, model=self._model, max_tokens=1024,
+                system=SYSTEM, user=user, schema=Pick, model=self._model, max_tokens=2048,
                 effort="low",
             )  # fmt: skip
         except Exception as error:

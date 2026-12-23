@@ -471,7 +471,7 @@ async def batch_photo(deps: AdDeps, batch: dict, creative: dict) -> RoutedImage 
         if c["id"] != creative["id"]
         and c.get("base_image_path")
         and c.get("image_provider")
-        and c.get("image_provider") != OWN
+        and c.get("image_provider") not in (OWN, OWN_AD)
         and c.get("status") != "discarded"
     ]
 
@@ -570,6 +570,8 @@ async def render_creative(
     del tema → foto ya elegida en el lote). Solo si no hay ninguna (sin proveedor ni cuota), un
     anuncio que NO la exige sale con su color de marca, y uno que sí (`photo_headline`) pasa a
     la plantilla de solo texto: el lote nunca se cae."""
+    if creative.get("image_provider") == OWN_AD and creative.get("base_image_path"):
+        return await place_own_ad(deps, batch, creative)
     brief = batch_brief(batch)
     user_id = UUID(batch["user_id"])
     routed: RoutedImage | None = None
@@ -663,7 +665,35 @@ async def render_creative(
     return path
 
 
-OWN = "own"  # `image_provider` de una imagen subida por el usuario
+OWN = "own"  # `image_provider` de una imagen subida por el usuario (va de fondo)
+OWN_AD = "own_ad"  # el anuncio ES la imagen subida, tal cual (sin plantilla ni texto) + la marca
+
+
+async def place_own_ad(deps: AdDeps, batch: dict, creative: dict) -> str:
+    """Anuncio nuevo hecho con una imagen del usuario: el archivo del anuncio es esa imagen tal
+    cual (mismo encuadre y tamaño; solo se pasa a PNG, sin metadatos) con la marca del usuario
+    encima, como todos los anuncios: en la esquina más tranquila dentro de la zona segura de
+    Meta. Sin plantilla, texto ni revisión visual; recomponer el lote nunca la cambia."""
+    data = await deps.storage.download(creative["base_image_path"])
+    brand = await load_brand(deps.storage, UUID(batch["user_id"]))
+    spec = deps.renderer.ratios[creative["ratio"]]
+    safe = (spec.safe_sides, spec.safe_top, spec.safe_sides, spec.safe_bottom)
+
+    def to_png() -> bytes:
+        with Image.open(io.BytesIO(data)) as im:
+            out = io.BytesIO()
+            im.convert("RGB").save(out, "PNG", optimize=True)
+        return watermark_bytes(out.getvalue(), brand, "PNG", safe=safe)
+
+    png = await asyncio.to_thread(to_png)
+    path = creative_path(deps.renderer, creative, batch["user_id"], batch["id"])
+    await deps.storage.upload(path, png, PNG)
+    await deps.creatives.update(
+        creative["id"], status="rendered", storage_path=path, image_cost_usd=0
+    )
+    return path
+
+
 VISUAL_MIN = 6  # con menos, la revisión visual prueba otra plantilla
 # Plantillas a probar cuando un anuncio se ve flojo, de la más robusta a la más específica.
 ALTERNATIVES = ("headline_bold", "photo_headline", "question", "checklist", "how")

@@ -6,7 +6,7 @@ from uuid import uuid4
 from app.content.claude_client import CallUsage
 from app.db.supabase import UsageRepo, usage_scope
 
-USAGE = CallUsage("claude-opus-5-5", 1000, 2000, 0, 0)
+USAGE = CallUsage("claude-opus-5-6", 1000, 2000, 0, 0)
 
 
 class Db:

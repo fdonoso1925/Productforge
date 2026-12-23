@@ -20,10 +20,15 @@ logger = logging.getLogger("productforge.llm")
 
 # USD por millón de tokens: (input, output, lectura de caché). Escritura de caché = 1.25x input.
 PRICES: dict[str, tuple[float, float, float]] = {
+    "claude-opus-5-6": (4.0, 20.0, 0.20),
+    "claude-sonnet-5-6": (2.0, 10.0, 0.10),
+    # Modelos anteriores: respaldo automático (fallback) si el actual rechaza una petición.
     "claude-opus-5-5": (4.0, 20.0, 0.20),
-    "claude-sonnet-5-5": (2.0, 10.0, 0.20),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.10),
+    "claude-opus-5": (5.0, 25.0, 0.50),
+    "claude-sonnet-5": (2.0, 10.0, 0.20),
+    "claude-opus-4-8": (5.0, 25.0, 0.50),
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
-    "claude-opus-4-8": (5.0, 25.0, 0.50),  # destino posible del fallback por categoría
 }
 # Reintenta en el servidor con el modelo recomendado si un clasificador rechaza la petición.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -76,7 +81,7 @@ class CallUsage:
 
     @property
     def cost_usd(self) -> float:
-        price_in, price_out, price_cache = PRICES.get(self.model, PRICES["claude-opus-5-5"])
+        price_in, price_out, price_cache = PRICES.get(self.model, PRICES["claude-opus-5-6"])
         return (
             self.input_tokens * price_in
             + self.cache_write_tokens * price_in * 1.25
@@ -189,6 +194,9 @@ class ClaudeClient:
             raise LLMRefusal(f"la IA rechazó la petición (categoría: {category})")
         if message.stop_reason == "max_tokens":
             raise LLMTruncated(f"la respuesta superó max_tokens={max_tokens}")
+        if message.stop_reason == "schema_enforcement_failed":
+            # Modelos 5.6: la salida nunca calzó con el schema. Se descarta y se vuelve a pedir.
+            raise LLMInvalidOutput("la IA no logró ajustarse al schema")
         if message.parsed_output is None:
             raise LLMInvalidOutput("la respuesta no trajo salida estructurada")
         return message.parsed_output, usage
