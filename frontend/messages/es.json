@@ -1313,12 +1313,12 @@
         "uploading": "Subiendo {done} de {total}…",
         "cancel": "Cancelar",
         "done": "Listo: {count} formatos se están recomponiendo con tus imágenes.",
-        "uploadNew": "Crear {ads} formatos nuevos con {images} imágenes",
-        "doneNew": "Listo: se están creando {count} formatos nuevos con tus imágenes. Los anuncios originales no cambian.",
+        "uploadNew": "Crear {ads} anuncios nuevos con {images} imágenes",
+        "doneNew": "Listo: se están creando {count} anuncios nuevos con tus imágenes tal cual. Los originales no cambian.",
         "mode": {
           "label": "¿Qué hago con estas imágenes?",
           "new": "Crear anuncios nuevos",
-          "newHint": "Copia el texto del anuncio elegido y le pone tu imagen de fondo. El original queda como está.",
+          "newHint": "Tu imagen se usa tal cual, como el anuncio completo: sin plantilla ni texto encima, solo con tu marca de agua (Ajustes → Tu marca). Del anuncio elegido se copian el ángulo y el texto para Ads Manager. El original queda como está.",
           "replace": "Cambiar la imagen de esos anuncios",
           "replaceHint": "Tu imagen reemplaza el fondo del anuncio elegido."
         }

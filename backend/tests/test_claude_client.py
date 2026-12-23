@@ -3,9 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.ads.images.curator import MODEL
+from app.config import Settings
 from app.content.claude_client import (
+    PRICES,
     CallUsage,
     ClaudeClient,
+    LLMInvalidOutput,
     LLMRefusal,
     LLMTruncated,
 )
@@ -14,9 +18,16 @@ from tests.fakes import make_problem
 
 
 def test_cost_uses_model_prices() -> None:
-    usage = CallUsage("claude-opus-5-5", 1_000_000, 1_000_000, 1_000_000, 1_000_000)
+    usage = CallUsage("claude-opus-5-6", 1_000_000, 1_000_000, 1_000_000, 1_000_000)
     # 4 input + 5 escritura (1.25x) + 0.20 lectura + 20 output
     assert usage.cost_usd == pytest.approx(29.20)
+
+
+def test_every_configured_model_has_its_own_price() -> None:
+    # Un modelo sin precio se cobraría como Opus y el costo mostrado sería falso.
+    for name in ("claude_model_outline", "claude_model_content", "claude_model_secondary"):
+        assert Settings.model_fields[name].default in PRICES
+    assert MODEL in PRICES
 
 
 class FakeStream:
@@ -46,7 +57,7 @@ def fake_message(stop_reason: str, parsed=None):
         cache_creation_input_tokens=5,
     )
     return SimpleNamespace(
-        model="claude-opus-5-5",
+        model="claude-opus-5-6",
         usage=usage,
         stop_reason=stop_reason,
         stop_details=SimpleNamespace(category="cyber"),
@@ -63,7 +74,7 @@ def call(message):
             system="s",
             user="u",
             schema=ProblemProposals,
-            model="claude-opus-5-5",
+            model="claude-opus-5-6",
             max_tokens=100,
             effort="high",
         )
@@ -90,6 +101,12 @@ def test_refusal_raises() -> None:
 def test_truncation_raises() -> None:
     with pytest.raises(LLMTruncated):
         call(fake_message("max_tokens"))
+
+
+def test_schema_enforcement_failure_is_an_invalid_output() -> None:
+    # Aunque traiga algo que parezca válido: esa respuesta se descarta y el motor reintenta.
+    with pytest.raises(LLMInvalidOutput, match="schema"):
+        call(fake_message("schema_enforcement_failed", ProblemProposals(problems=[])))
 
 
 class FlakyStream(FakeStream):
@@ -119,7 +136,7 @@ def flaky_call(error: Exception, fails: int, monkeypatch):
         system="s",
         user="u",
         schema=ProblemProposals,
-        model="claude-opus-5-5",
+        model="claude-opus-5-6",
         max_tokens=1,
         effort="low",
     )

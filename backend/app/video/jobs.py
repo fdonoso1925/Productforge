@@ -63,6 +63,7 @@ RATIO_PREFERENCE = {"9x16": ("9x16", "4x5", "1x1"), "4x5": ("4x5", "1x1", "9x16"
 def photo_source(video: dict, creatives: list[dict]) -> str | None:
     """La foto de fondo del video: la de un anuncio del lote (ya curada para el nicho), del
     mismo ángulo si se puede, después del mismo avatar y en el formato más parecido."""
+    creatives = [c for c in creatives if c.get("image_provider") != "own_ad"]  # anuncios hechos
     usable = [
         c
         for c in creatives

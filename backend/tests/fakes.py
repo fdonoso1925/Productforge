@@ -14,7 +14,7 @@ from app.content.schemas import (
     Problem,
 )
 
-USAGE = CallUsage("claude-opus-5-5", 1000, 2000, 500, 0)
+USAGE = CallUsage("claude-opus-5-6", 1000, 2000, 500, 0)
 
 
 @dataclass

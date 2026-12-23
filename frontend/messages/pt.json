@@ -1313,12 +1313,12 @@
         "uploading": "Enviando {done} de {total}…",
         "cancel": "Cancelar",
         "done": "Pronto: {count} formatos estão sendo recompostos com suas imagens.",
-        "uploadNew": "Criar {ads} formatos novos com {images} imagens",
-        "doneNew": "Pronto: {count} formatos novos estão sendo criados com suas imagens. Os anúncios originais não mudam.",
+        "uploadNew": "Criar {ads} anúncios novos com {images} imagens",
+        "doneNew": "Pronto: {count} anúncios novos estão sendo criados com suas imagens como estão. Os originais não mudam.",
         "mode": {
           "label": "O que faço com estas imagens?",
           "new": "Criar anúncios novos",
-          "newHint": "Copia o texto do anúncio escolhido e coloca sua imagem de fundo. O original fica como está.",
+          "newHint": "Sua imagem é usada como está, como o anúncio completo: sem modelo nem texto por cima, só com sua marca d'água (Ajustes → Sua marca). Do anúncio escolhido se copiam o ângulo e o texto para o Gerenciador de Anúncios. O original fica como está.",
           "replace": "Trocar a imagem desses anúncios",
           "replaceHint": "Sua imagem substitui o fundo do anúncio escolhido."
         }

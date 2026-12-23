@@ -178,7 +178,9 @@ export function BatchView({ batchId }: { batchId: string }) {
   const pending = live.filter((c) => c.status === "planned" || c.status === "error");
   const withoutPhoto = rendered.filter((c) => !c.base_image_path);
   // Fotos automáticas ya puestas: se pueden volver a buscar (con el curador) sin tocar las propias.
-  const autoPhotos = rendered.filter((c) => c.base_image_path && c.image_provider !== "own");
+  const autoPhotos = rendered.filter(
+    (c) => c.base_image_path && c.image_provider !== "own" && c.image_provider !== "own_ad",
+  );
   const working = isActive(job) || batch.status === "planning" || batch.status === "rendering";
   // Recorrido del lote: 1 anuncios (revisar textos y componer) → 2 videos → 3 publicar → 4 resultados.
   const imagesDone = rendered.length > 0 && pending.length === 0;
