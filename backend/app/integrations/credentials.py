@@ -211,6 +211,15 @@ class CredentialStore:
         await self._repo.save(user_id, provider, self._cipher.encrypt(json.dumps(merged)))
         self._clients.pop((str(user_id), provider), None)
 
+    async def reuse_meta_token(self, user_id: UUID, provider: str) -> None:
+        """Copia a esta conexión de Meta el token de la del otro idioma (mismo usuario del sistema
+        con acceso a las dos cuentas). El token no sale del backend; los ID no se copian."""
+        source = "meta" if provider == "meta_es" else "meta_es"
+        token = (await self.effective(user_id, source)).get("access_token", "")
+        if not token:
+            raise InvalidCredentials(f"{PROVIDER_NAMES[source]} no tiene un token guardado")
+        await self.save(user_id, provider, {"access_token": token})
+
     async def delete(self, user_id: UUID, provider: str) -> None:
         await self._repo.delete(user_id, provider)
         self._clients.pop((str(user_id), provider), None)

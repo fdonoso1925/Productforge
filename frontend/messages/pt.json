@@ -719,7 +719,13 @@
       "cancel": "Cancelar",
       "empty": "Sem dado",
       "savedNotice": "Alterações salvas.",
-      "editHint": "Altere só o que precisar: os campos que você deixar vazios mantêm o valor salvo."
+      "editHint": "Altere só o que precisar: os campos que você deixar vazios mantêm o valor salvo.",
+      "reuseToken": {
+        "fromPt": "Usar o mesmo token do português",
+        "fromEs": "Usar o mesmo token do espanhol",
+        "hint": "O mesmo usuário do sistema da Meta tem acesso às duas contas? Use o token dele e preencha só os IDs.",
+        "done": "Token salvo. Agora preencha os IDs desta conta e clique em Salvar."
+      }
     },
     "signOutHint": "Encerra a sessão só neste navegador.",
     "appearance": {

@@ -196,6 +196,9 @@ export const api = {
   integrations: () => call<Integrations>("/integrations"),
   saveIntegration: (provider: IntegrationProvider, values: Record<string, string>) =>
     call<IntegrationStatus>(`/integrations/${provider}`, { method: "PUT", body: JSON.stringify(values) }),
+  /** Usa en este idioma el mismo token de Meta del otro (el valor nunca llega al navegador). */
+  reuseMetaToken: (provider: "meta" | "meta_es") =>
+    call<IntegrationStatus>(`/integrations/${provider}/reuse-token`, { method: "POST" }),
   disconnectIntegration: (provider: IntegrationProvider) => call<void>(`/integrations/${provider}`, { method: "DELETE" }),
   testIntegration: (provider: IntegrationProvider) =>
     call<{ ok: boolean; detail: string }>(`/integrations/${provider}/test`, { method: "POST" }),
