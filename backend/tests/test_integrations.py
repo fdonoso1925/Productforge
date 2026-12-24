@@ -343,3 +343,20 @@ def test_a_spanish_batch_needs_the_spanish_connection() -> None:
     assert w.client.delete("/integrations/meta_es").status_code == 204
     after = w.client.get("/integrations").json()
     assert after["meta"]["connected"] and not after["meta_es"]["connected"]
+
+
+def test_the_spanish_connection_can_reuse_the_portuguese_token() -> None:
+    w = world()
+    assert w.client.post("/integrations/meta_es/reuse-token").status_code == 422  # nada que copiar
+    w.client.put("/integrations/meta", json={**META, "pixel_id": "111111"})
+    response = w.client.post("/integrations/meta_es/reuse-token")
+    assert response.status_code == 200 and TOKEN not in response.text
+    body = response.json()
+    assert not body["connected"] and body["missing"] == ["ad_account_id", "page_id"]
+    assert run(w.store.saved(USER, "meta_es")) == {"access_token": TOKEN}  # solo el token
+    ids = {k: v for k, v in META_ES.items() if k != "access_token"}
+    assert w.client.put("/integrations/meta_es", json=ids).json()["connected"]
+    assert run(w.store.saved(USER, "meta"))["ad_account_id"] == META["ad_account_id"]
+    assert w.client.post("/integrations/hotmart/reuse-token").status_code == 422
+    w.client.headers.pop("Authorization")
+    assert w.client.post("/integrations/meta_es/reuse-token").status_code in (401, 403)

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, CircleAlert, Megaphone, Pencil, ShoppingBag } from "lucide-react";
+import { CheckCircle2, CircleAlert, KeyRound, Megaphone, Pencil, ShoppingBag } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ConfirmButton } from "@/components/product/confirm-button";
@@ -23,10 +23,13 @@ const ICONS = { meta: Megaphone, meta_es: Megaphone, hotmart: ShoppingBag } as c
 export function IntegrationCard({
   provider,
   status,
+  canReuseToken = false,
   onChange,
 }: {
   provider: IntegrationProvider;
   status: IntegrationStatus;
+  /** La otra cuenta de Meta tiene token y esta no: se ofrece usar el mismo. */
+  canReuseToken?: boolean;
   onChange: (next: IntegrationStatus) => void;
 }) {
   // Las dos cuentas de Meta comparten campos y pasos; solo cambian el título y la descripción.
@@ -63,6 +66,13 @@ export function IntegrationCard({
       setTest(null);
       setEditing(false);
       setNotice(tc("savedNotice"));
+    });
+  const reuseToken = () =>
+    run(async () => {
+      if (provider === "hotmart") return;
+      onChange(await api.reuseMetaToken(provider));
+      setValues((v) => ({ ...v, access_token: "" }));
+      setNotice(tc("reuseToken.done"));
     });
   const runTest = () =>
     run(async () => {
@@ -130,6 +140,16 @@ export function IntegrationCard({
         )}
 
         {showForm && status.connected && <p className="text-sm text-muted-foreground">{tc("editHint")}</p>}
+
+        {showForm && canReuseToken && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+            <p className="min-w-0 flex-1 text-sm text-muted-foreground">{tc("reuseToken.hint")}</p>
+            <Button type="button" variant="outline" onClick={() => void reuseToken()} disabled={busy || !status.can_save}>
+              <KeyRound aria-hidden />
+              {tc(`reuseToken.${provider === "meta" ? "fromEs" : "fromPt"}`)}
+            </Button>
+          </div>
+        )}
 
         {showForm && (
         <form

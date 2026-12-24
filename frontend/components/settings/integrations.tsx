@@ -9,6 +9,8 @@ import { IntegrationCard } from "./integration-card";
 
 const PROVIDERS: IntegrationProvider[] = ["meta", "meta_es", "hotmart"];
 
+const hasToken = (status: IntegrationStatus) => status.fields.some((f) => f.key === "access_token" && f.set);
+
 /** Meta Ads (una cuenta por idioma) y Hotmart: qué está conectado y los formularios para conectar lo que falta. */
 export function IntegrationsSection() {
   const t = useTranslations("settings.integrations");
@@ -45,7 +47,15 @@ export function IntegrationsSection() {
         </ul>
       </div>
       {PROVIDERS.map((p) => (
-        <IntegrationCard key={p} provider={p} status={data[p]} onChange={(next) => update(p, next)} />
+        <IntegrationCard
+          key={p}
+          provider={p}
+          status={data[p]}
+          canReuseToken={
+            (p === "meta" && !hasToken(data.meta) && hasToken(data.meta_es)) ||
+            (p === "meta_es" && !hasToken(data.meta_es) && hasToken(data.meta))
+          }
+          onChange={(next) => update(p, next)} />
       ))}
     </section>
   );

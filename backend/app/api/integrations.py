@@ -80,10 +80,14 @@ async def integrations(user: User, services: ServicesDep) -> AllOut:
     )
 
 
-async def save(provider: str, body: BaseModel, user: CurrentUser, services) -> StatusOut:
+async def save(provider: str, body: BaseModel | None, user: CurrentUser, services) -> StatusOut:
+    """Guarda lo del formulario o, sin `body`, reutiliza el token de Meta del otro idioma."""
     s = store(services)
     try:
-        await s.save(user.id, provider, body.model_dump())
+        if body is None:
+            await s.reuse_meta_token(user.id, provider)
+        else:
+            await s.save(user.id, provider, body.model_dump())
     except InvalidCredentials as exc:
         code = (
             status.HTTP_503_SERVICE_UNAVAILABLE
@@ -109,6 +113,14 @@ async def save_meta_es(body: MetaIn, user: User, services: ServicesDep) -> Statu
 @router.put("/hotmart", dependencies=[Depends(work_rate_limit)])
 async def save_hotmart(body: HotmartIn, user: User, services: ServicesDep) -> StatusOut:
     return await save("hotmart", body, user, services)
+
+
+@router.post("/{provider}/reuse-token", dependencies=[Depends(work_rate_limit)])
+async def reuse_token(
+    provider: Literal["meta", "meta_es"], user: User, services: ServicesDep
+) -> StatusOut:
+    """Usa en este idioma el mismo token de Meta del otro (sin mostrarlo); los ID van aparte."""
+    return await save(provider, None, user, services)
 
 
 @router.delete("/{provider}", status_code=status.HTTP_204_NO_CONTENT)
